@@ -18,14 +18,15 @@ export const chat: KindHandler = {
     const log = (who: string, text: string) => appendFile(join(stageDirOf(ctx, stage), 'chat.md'), `\n## ${who}\n\n${text}\n`);
     const system = promptText(ctx, stage.system!);
 
-    // 第一次进来，把输入当作开场白；之前聊过就接着聊
+    // 第一次进来，把输入当作开场白；之前聊过就接着聊，但上游内容变了要告诉模型
+    const vars = await inputVars(ctx, stage);
+    const opening = stage.inputs.length === 1 ? vars.input1 : vars.inputs;
     let msg: string | null | undefined;
-    if (node.session) desk.notice(run, 'info', '（继续之前的对话）');
-    else {
-      const vars = await inputVars(ctx, stage);
-      msg = stage.inputs.length === 1 ? vars.input1 : vars.inputs;
-      await log('我', msg);
-    }
+    if (!node.session) msg = opening;
+    else if (node.data.opening !== undefined && node.data.opening !== opening) msg = `前面的内容有更新，请以这一份为准：\n\n${opening}`;
+    else desk.notice(run, 'info', '（继续之前的对话）');
+    node.data.opening = opening;
+    if (msg) await log('我', msg);
     for (;;) {
       if (msg) {
         const r = await agent(ctx, stage, a, 'chat', stage.role!, { access, system, prompt: msg, resume: node.session });

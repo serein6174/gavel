@@ -86,6 +86,7 @@ export function validate(doc: unknown, pack: Pack): RawIssue[] {
   if (doc.params !== undefined && !isObj(doc.params)) err(['params'], 'params 应该是一个对象');
   for (const [k, v] of Object.entries(params)) {
     if (!isObj(v) || v.type !== 'text') err(['params', k], `参数 ${k} 的 type 目前只支持 text`);
+    if (k !== 'request') err(['params', k], `目前只支持 request 这一个参数，其他参数要到 M2b 才支持`);
   }
 
   const roles: Record<string, any> = isObj(doc.roles) ? doc.roles : {};
@@ -234,6 +235,7 @@ export function validate(doc: unknown, pack: Pack): RawIssue[] {
     } else if (!isStr(out)) err([...at, 'output'], `积木 ${id} 缺少 output.type`);
     else if (!(out in pack.types)) err([...at, 'output', 'type'], `没有产物类型 ${out}`);
     else if (kind === 'execute' && out !== 'changeset') err([...at, 'output', 'type'], 'execute 的输出类型必须是 changeset');
+    else if (kind !== 'execute' && out === 'changeset') err([...at, 'output', 'type'], '只有 execute 能产出 changeset');
     else if (kind === 'verify' && out !== 'findings') err([...at, 'output', 'type'], 'verify 的输出类型必须是 findings');
 
     if (kind === 'judge') {
@@ -261,6 +263,9 @@ export function validate(doc: unknown, pack: Pack): RawIssue[] {
     }
   }
   if ([...seen.values()].filter((s) => s.spec.kind === 'deliver').length > 1) err(['stages'], 'deliver 最多只能有一个');
+  // 多块 execute 共用一个工作区时谁接着谁的改动还没定义，先不允许
+  const execs = [...seen.values()].filter((s) => s.spec.kind === 'execute');
+  if (execs.length > 1) err([...execs[1].at, 'kind'], '一份模板里目前只能有一块 execute，多块要到 M2b 才支持');
 
   // 循环：退出条件和打回去向都必须在循环体内
   for (const l of loops) {

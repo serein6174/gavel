@@ -35,9 +35,9 @@ export async function createRun(repoArg: string, request: string, templateId = '
   const id = newRunId();
   const workspace = await createGitWorkspace(repoArg, id);
   const run = newRun({ id, params: { request }, workspace, templateId, templateHash: t.hash, roles: bound }, t);
-  await saveRun(run);
-  // 模板整份拷进运行目录：之后改模板不影响这次运行
+  // 模板整份拷进运行目录：之后改模板不影响这次运行。先拷模板再存状态，中途被杀也不会留下没有模板的运行
   await cp(dir, templateDirOf(id), { recursive: true });
+  await saveRun(run);
   return run;
 }
 
@@ -59,7 +59,7 @@ export async function drive(run: RunV2, desk: Desk): Promise<void> {
         const a = await beginAttempt(run, t, stage.id, stage.role ?? stage.roles?.join('+') ?? 'engine');
         await save(ctx);
         const out = await h.produce(ctx, stage, a);
-        await finishAttempt(run, stage.id, a.n, out.outputs, { sessionId: out.sessionId });
+        await finishAttempt(run, stage.id, a.n, out.outputs, { sessionId: out.sessionId, costUsd: a.costUsd ?? 0 });
         await save(ctx);
       }
 

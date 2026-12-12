@@ -76,6 +76,9 @@ const BAD: [string, (t: string) => string, string, string?][] = [
   ['until 写法不对', (t) => t.replace('until: verify.passed', 'until: verify.ok'), 'until 写成'],
   ['提示词路径越界', (t) => t.replace('prompt: builtin:plan\n', 'prompt: ../secret.md\n'), '必须在模板目录里'],
   ['没有这个内置提示词', (t) => t.replace('prompt: builtin:plan\n', 'prompt: builtin:nope\n'), '没有内置提示词 nope'],
+  ['两块 execute', (t) => t.replace('      - id: verify\n', '      - id: exec2\n        name: 再改\n        kind: execute\n        role: author\n        access: write\n        inputs: [exec]\n        prompt: builtin:execute\n        fix: builtin:fix\n        output: { type: changeset }\n        gate: always\n\n      - id: verify\n'), '目前只能有一块 execute'],
+  ['别的积木冒充改动集', (t) => t.replace('system: builtin:brief-system\n    finalize: builtin:brief-finalize\n    output: { type: brief }', 'system: builtin:brief-system\n    finalize: builtin:brief-finalize\n    output: { type: changeset }'), '只有 execute 能产出 changeset'],
+  ['多余的参数', (t) => t.replace('  request: { type: text, label: 需求 }\n', '  request: { type: text, label: 需求 }\n  extra: { type: text }\n'), '目前只支持 request 这一个参数'],
   ['deliver 不在最后', (t) => t.replace(/  - id: merge[\s\S]*$/, '').replace('  - id: plan\n', '  - id: merge\n    name: 合并\n    kind: deliver\n    inputs: [brief]\n    action: merge\n    gate: always\n\n  - id: plan\n'), 'deliver 只能放在最后'],
 ];
 
@@ -117,4 +120,18 @@ test('角色绑定：prefer 只警告，require 报错，未知模型报错', as
 
   assert.match(checkBindings(t, resolveRoles(t, { judge: 'gpt' })).errors[0], /未知的模型 gpt/);
   assert.match(checkBindings(t, { ...resolveRoles(t), nobody: 'claude' }).errors[0], /没有角色 nobody/);
+});
+
+test('提示词里用了这块积木没有的变量：加载时就拦住', async () => {
+  // 桩领域包的提示词是空的，这里换成带变量的
+  const pack: Pack = { ...stubPack, prompts: { ...stubPack.prompts, execute: '{{inputs}}\n{{input3}}', 'judge-merge': '{{candidates}}', 'execute-system': '你是{{who}}' } };
+  const issues = await (async () => { try { await loadTemplate(join(BUILTIN_TEMPLATES, 'default'), pack); } catch (e) { return (e as TemplateError).issues; } return []; })();
+  assert.equal(issues.length, 2);
+  assert.match(issues[0].message, /execute-system 里用了 \{\{who\}\}，但 execute 的 system 里不能用变量/);
+  assert.match(issues[1].message, /builtin:execute 里用了 \{\{input3\}\}/);
+  assert.ok(issues[1].line);
+
+  const dir = variant((t) => t.replace('prompt: builtin:execute\n', 'prompt: builtin:judge-merge\n'));
+  const wrong = await (async () => { try { await loadTemplate(dir, pack); } catch (e) { return (e as TemplateError).issues; } return []; })();
+  assert.ok(wrong.some((i) => /\{\{candidates\}\}/.test(i.message)));
 });

@@ -2,7 +2,7 @@
 import './env.ts';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { BUILTIN_TEMPLATES, USER_TEMPLATES } from '../../src/paths.ts';
@@ -92,4 +92,17 @@ test('旧版运行：list 里正常显示，resume 能接着跑', () => {
   const r = gavel(['resume', id], 'y\ny\ny\ny\ny\nn\n');
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /当前阶段：创意[\s\S]*拍板：方向简报[\s\S]*拍板：两份方案/);
+});
+
+test('某次运行的模板副本坏了：list 里单独标出来，其他运行照常显示', () => {
+  const repo = makeRepo();
+  useFakeWith(passOnly);
+  gavel(['run', '--template', 'quick', repo, '好的运行'], 'y\ny\nn\n');
+  const bad = gavel(['run', '--template', 'quick', repo, '坏的运行'], '');
+  assert.equal(bad.code, 1);
+  const id = runs().sort().at(-1)!;
+  rmSync(join(runDir(id), 'template'), { recursive: true });
+  const out = gavel(['list']).out;
+  assert.match(out, new RegExp(`${id} {2}无法读取 {2}`));
+  assert.match(out, /完成 {2}gavel-test-repo-\S+ {2}好的运行/);
 });

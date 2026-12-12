@@ -67,7 +67,11 @@ async function convert(id: string, old: any): Promise<RunV2> {
   nodeOf(run, 'brief').session = old.briefSession;
   nodeOf(run, 'exec').session = old.execSession;
   nodeOf(run, 'exec').feedback = old.fixIssues;
-  run.loops.fix = { iter: Math.max(1, (old.verifyAttempt ?? 0) + (verifyDone ? 0 : 1)) };
+  nodeOf(run, 'plan').feedback = old.planFeedback;
+  nodeOf(run, 'review').feedback = old.reviewFeedback;
+  // 主笔还没跑完、也没有待修复问题：下一次是从基线重新来，轮次从 1 算起
+  const freshExec = !existsSync(join(oldDir('exec'), '.done')) && !old.fixIssues;
+  run.loops.fix = { iter: freshExec ? 1 : Math.max(1, (old.verifyAttempt ?? 0) + (verifyDone ? 0 : 1)) };
   if (old.reviewMap && !old.planRejected) nodeOf(run, 'review').data.map = old.reviewMap;
   if (existsSync(join(oldDir('brief'), 'chat.md'))) {
     await mkdir(join(dir, 'stages', 'brief'), { recursive: true });

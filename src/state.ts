@@ -1,7 +1,7 @@
 // 运行状态 v2：每块积木的尝试记录、定稿指针，以及「产出是否还有效」的计算。
 // 有效性不靠手动标记：每次尝试记下它是由哪些输入算出来的（输入指纹），上游一变，下游的指纹就对不上了。
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { appendFile, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { HOME, runDir } from './store.ts';
@@ -283,6 +283,10 @@ export async function recordDecision(run: RunV2, stage: string, action: string, 
 // ── 运行锁：同一次运行同一时刻只能有一个驱动 ─────────────
 
 const held = new Set<string>();
+// 正常退出、Ctrl-C 之后 process.exit 都会走到这里；被强杀时锁留着，靠进程号判断
+process.on('exit', () => {
+  for (const id of held) rmSync(join(runDir(id), 'lock'), { force: true });
+});
 
 function alive(pid: number): boolean {
   try { process.kill(pid, 0); return true; } catch (e: any) { return e?.code === 'EPERM'; }

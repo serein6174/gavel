@@ -108,3 +108,12 @@ test('旧版状态文件损坏：报错带运行编号，原文件不变，不�
   assert.equal(readFileSync(join(runDir(id), 'state.json'), 'utf8'), broken);
   assert.ok(!existsSync(join(runDir(id), 'stages')) && !existsSync(join(runDir(id), 'template')) && !existsSync(join(runDir(id), 'state.v1.json')));
 });
+
+test('旧版运行带着「附意见重出」的意见退出：转换后意见还在', async () => {
+  const { id } = plant('at-brief');
+  const f = join(runDir(id), 'state.json');
+  writeFileSync(f, JSON.stringify({ ...JSON.parse(readFileSync(f, 'utf8')), stage: 'plan', planFeedback: '更细一点', verifyAttempt: 2 }));
+  const run = await loadRun(id);
+  assert.equal(run.nodes.plan.feedback, '更细一点');
+  assert.equal(run.loops.fix.iter, 1, '主笔还没开始，轮次从 1 算起');
+});

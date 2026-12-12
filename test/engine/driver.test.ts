@@ -190,3 +190,54 @@ test('主笔和复核选了同一个模型：给出警告，照常开始', async
   assert.ok(run.done);
   assert.equal(desk.notices[0].text, '注意：复核与主笔是同一个模型');
 });
+
+test('复核设成只读：仍然在工作区里看改动，不是在原仓库里', async () => {
+  const dir = join(USER_TEMPLATES, 'quick-readonly');
+  cpSync(join(import.meta.dirname, '..', '..', 'templates', 'quick'), dir, { recursive: true });
+  const f = join(dir, 'template.yaml');
+  writeFileSync(f, readFileSync(f, 'utf8').replace('access: read+run', 'access: read'));
+  const repo = makeRepo();
+  const script = useFakeWith(passOnly);
+  const run = await createRun(repo, '需求', 'quick-readonly');
+  await drive(run, new ScriptedDesk({ answers: [Y('主笔产出'), Y('复核结论'), { title: '合并到仓库', answer: { key: 'n' } }] }));
+  const verify = readCalls(script)[1];
+  assert.equal(verify.access, 'read');
+  assert.equal(verify.cwd, run.workspace.path);
+});
+
+test('空的修改意见、空的打回：不算数，不会让主笔从头重来', async () => {
+  const repo = makeRepo();
+  const script = useFakeWith(passOnly);
+  const run = await createRun(repo, '需求', 'quick');
+  const desk = new ScriptedDesk({ answers: [
+    { title: '主笔产出', answer: { key: 'r', text: '  ' } },
+    Y('主笔产出'),
+    { title: '复核结论', answer: { key: 'f', issues: [], text: '' } },
+    Y('复核结论'), { title: '合并到仓库', answer: { key: 'n' } },
+  ] });
+  await drive(run, desk);
+  assert.ok(desk.exhausted && run.done);
+  assert.equal(readCalls(script).length, 2, '主笔和复核各只跑一次');
+  assert.deepEqual(desk.notices.filter((n) => n.level === 'warn').map((n) => n.text), ['没有写修改意见，没有重跑', '没有选要修复的问题，也没有补充意见，没有打回']);
+  assert.equal(run.loops.fix.iter, 1);
+});
+
+test('复核开始前，工作区对齐到要复核的版本', async () => {
+  const repo = makeRepo();
+  useFakeWith(passOnly);
+  const run = await createRun(repo, '需求', 'quick');
+  const desk = new ScriptedDesk({ answers: [Y('主笔产出')] });
+  const first = desk.decide.bind(desk);
+  // 在主笔定稿之后、复核开始之前，往工作区里塞一个多余的提交和一个没跟踪的文件
+  desk.decide = async (s, card) => {
+    const a = await first(s, card);
+    writeFileSync(join(run.workspace.path, 'stray.txt'), 'x');
+    execFileSync('git', ['add', '-A'], { cwd: run.workspace.path });
+    execFileSync('git', ['-c', 'user.name=x', '-c', 'user.email=x@x', 'commit', '-q', '-m', 'stray'], { cwd: run.workspace.path });
+    writeFileSync(join(run.workspace.path, 'untracked.txt'), 'x');
+    return a;
+  };
+  await assert.rejects(drive(run, desk), /答案脚本用完了/);
+  assert.ok(!existsSync(join(run.workspace.path, 'stray.txt')) && !existsSync(join(run.workspace.path, 'untracked.txt')));
+  assert.equal(execFileSync('git', ['rev-parse', 'HEAD'], { cwd: run.workspace.path }).toString().trim(), finalAttempt(run, 'exec')!.outputs.main.hash);
+});

@@ -8,7 +8,7 @@ import { codePack } from './packs/code/index.ts';
 import { applySettings, loadSettings, rolesFor } from './settings.ts';
 import { listRuns, loadRun, setLegacyConverter, type RunV2 } from './state.ts';
 import { HOME } from './store.ts';
-import { listTemplates, loadTemplate } from './template/load.ts';
+import { listTemplates, loadTemplate, templateDir } from './template/load.ts';
 import { order } from './template/validate.ts';
 import { TerminalDesk } from './terminal-desk.ts';
 import { askMultiline, c } from './ui.ts';
@@ -40,7 +40,11 @@ async function cmdRun(args: string[]) {
   const [repoArg, ...reqParts] = rest;
   if (!repoArg) throw new Error(USAGE);
   const request = reqParts.join(' ').trim() || (await askMultiline('你想在这个仓库里做什么？'));
-  const run = await createRun(repoArg, request, template, { ...rolesFor(await loadSettings(), template), ...roles });
+  // 上次记住的模型选择里，模板现在已经没有的角色不带上
+  const dir = templateDir(template);
+  const known = dir ? Object.keys((await loadTemplate(dir, codePack)).roles) : [];
+  const remembered = Object.fromEntries(Object.entries(rolesFor(await loadSettings(), template)).filter(([k]) => known.includes(k)));
+  const run = await createRun(repoArg, request, template, { ...remembered, ...roles });
   const w = run.workspace;
   console.log(c.dim(`运行 ${run.id}　模板 ${template}　仓库 ${w.repo}　基线 ${w.baseBranch}@${w.baseSha.slice(0, 8)}`));
   await drive(run, new TerminalDesk());
@@ -59,7 +63,8 @@ async function cmdResume(id?: string) {
 async function cmdList() {
   for (const r of await listRuns()) {
     if (!isRun(r)) { console.log(`${r.id}  ${c.red('无法读取')}  ${r.error.split('\n')[0]}`); continue; }
-    const at = currentStage(r, await runTemplate(r));
+    let at;
+    try { at = currentStage(r, await runTemplate(r)); } catch (e: any) { console.log(`${r.id}  ${c.red('无法读取')}  ${String(e?.message ?? e).split('\n')[0]}`); continue; }
     console.log(`${r.id}  ${at ? at.name : c.green('完成')}  ${basename(r.workspace.repo)}  ${(r.params.request ?? '').split('\n')[0].slice(0, 50)}`);
   }
 }

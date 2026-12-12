@@ -52,7 +52,8 @@ export class RunManager {
       if (this.runs.has(s.id)) continue;
       // 读不了的运行（比如旧版转换失败）单独列出来，不影响其他运行
       if ('error' in s) { this.broken.set(s.id, s.error); continue; }
-      const t = await runTemplate(s);
+      let t: Template;
+      try { t = await runTemplate(s); } catch (e: any) { this.broken.set(s.id, e?.message ?? String(e)); continue; }
       this.runs.set(s.id, { state: s, t, status: s.done ? 'done' : 'paused', active: false, chat: await this.loadChat(s, t), log: [], notices: [] });
     }
   }

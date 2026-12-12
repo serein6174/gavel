@@ -47,22 +47,29 @@ export const execute: KindHandler = {
 
   async gate(ctx, stage) {
     const a = pending(ctx, stage);
-    const ans = await ask(ctx, stage, {
-      title: `拍板：${stage.name}产出`,
-      summary: '改动统计：\n' + ((await ctx.ws.diffStat()) || '（无改动）'),
-      artifacts: [
-        { kind: 'diff', label: '完整改动', path: outputFile(ctx.run, a, 'main') },
-        { kind: 'markdown', label: '执行日志', path: outputFile(ctx.run, a, 'log') },
-      ],
-      actions: [
-        { key: 'y', label: `交给${nextName(ctx, stage)}` },
-        { key: 'r', label: '附意见，在当前基础上继续改', input: 'text', inputPrompt: `给${stage.name}的修改意见` },
-        { key: 'x', label: '推倒重来（回到基线重新实现）', danger: true },
-      ],
-    });
-    if (ans.key === 'y') { await decide(ctx, stage, 'approve'); return { type: 'final' }; }
-    if (ans.key === 'r') { await decide(ctx, stage, 'revise', ans.text); return { type: 'redo', feedback: ans.text }; }
-    if (ans.key === 'x') { await decide(ctx, stage, 'restart'); return { type: 'redo', fresh: true }; }
-    return goBack(ctx, stage, ans);
+    for (;;) {
+      const ans = await ask(ctx, stage, {
+        title: `拍板：${stage.name}产出`,
+        summary: '改动统计：\n' + ((await ctx.ws.diffStat()) || '（无改动）'),
+        artifacts: [
+          { kind: 'diff', label: '完整改动', path: outputFile(ctx.run, a, 'main') },
+          { kind: 'markdown', label: '执行日志', path: outputFile(ctx.run, a, 'log') },
+        ],
+        actions: [
+          { key: 'y', label: `交给${nextName(ctx, stage)}` },
+          { key: 'r', label: '附意见，在当前基础上继续改', input: 'text', inputPrompt: `给${stage.name}的修改意见` },
+          { key: 'x', label: '推倒重来（回到基线重新实现）', danger: true },
+        ],
+      });
+      if (ans.key === 'y') { await decide(ctx, stage, 'approve'); return { type: 'final' }; }
+      if (ans.key === 'r') {
+        // 空意见会被当成从头重来，白丢一版
+        if (!ans.text?.trim()) { ctx.desk.notice(ctx.run, 'warn', '没有写修改意见，没有重跑'); continue; }
+        await decide(ctx, stage, 'revise', ans.text);
+        return { type: 'redo', feedback: ans.text };
+      }
+      if (ans.key === 'x') { await decide(ctx, stage, 'restart'); return { type: 'redo', fresh: true }; }
+      return goBack(ctx, stage, ans);
+    }
   },
 };

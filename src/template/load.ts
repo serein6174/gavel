@@ -6,7 +6,7 @@ import { basename, join } from 'node:path';
 import { LineCounter, isNode, parseDocument } from 'yaml';
 import type { Pack } from '../packs/types.ts';
 import { BUILTIN_TEMPLATES, USER_TEMPLATES } from '../paths.ts';
-import { TemplateError, type Issue, type Template } from './types.ts';
+import { TemplateError, isLoop, type Issue, type StageSpec, type Template } from './types.ts';
 import { order, validate, type At } from './validate.ts';
 
 const fmt = (at: At) => at.map((p, i) => (typeof p === 'number' ? `[${p}]` : i ? `.${p}` : p)).join('');
@@ -18,6 +18,41 @@ function promptFiles(t: { stages: Template['stages'] }): string[] {
     for (const v of [s.system, s.prompt, s.finalize, s.fix]) if (v && !v.startsWith('builtin:')) out.add(v);
   }
   return [...out].sort();
+}
+
+// 每块积木的每份提示词里能用哪些变量。写了用不上的变量，运行到那一步才会报错，而且那次运行救不回来，所以在这里拦住
+function allowedVars(s: StageSpec, slot: 'system' | 'prompt' | 'finalize' | 'fix'): string[] {
+  const inputs = ['inputs', ...s.inputs.flatMap((_r, i) => [`input${i + 1}`, `input${i + 1}.label`])];
+  if (s.kind === 'parallel') return [...inputs, 'feedback'];
+  if (s.kind === 'judge') return [...inputs, 'candidates', 'names', 'count', 'marks', 'feedback'];
+  if (slot === 'system' || slot === 'finalize') return [];
+  if (slot === 'fix') return ['feedback'];
+  return s.kind === 'verify' ? [...inputs, 'base'] : inputs;
+}
+
+async function checkPromptVars(raw: { stages: Template['stages'] }, dir: string, pack: Pack, lineOf: (at: At) => number | undefined): Promise<Issue[]> {
+  const issues: Issue[] = [];
+  const walk = async (nodes: Template['stages'], at: At) => {
+    for (const [i, n] of nodes.entries()) {
+      if (isLoop(n)) { await walk(n.stages, [...at, i, 'stages']); continue; }
+      for (const slot of ['system', 'prompt', 'finalize', 'fix'] as const) {
+        const ref = n[slot];
+        if (!ref) continue;
+        const text = ref.startsWith('builtin:') ? pack.prompts[ref.slice(8)] : await readFile(join(dir, ref), 'utf8');
+        const allowed = allowedVars(n, slot);
+        const used = new Set([...text.matchAll(/\{\{[#/]?([\w.]+)\}\}/g)].map((m) => m[1]));
+        const bad = [...used].filter((v) => !allowed.includes(v));
+        if (bad.length) {
+          issues.push({
+            path: fmt([...at, i, slot]), line: lineOf([...at, i, slot]),
+            message: `提示词 ${ref} 里用了 ${bad.map((v) => `{{${v}}}`).join('、')}，但 ${n.kind} 的 ${slot} 里${allowed.length ? `只能用 ${allowed.map((v) => `{{${v}}}`).join('、')}` : '不能用变量'}`,
+          });
+        }
+      }
+    }
+  };
+  await walk(raw.stages, ['stages']);
+  return issues;
 }
 
 export async function loadTemplate(dir: string, pack: Pack): Promise<Template> {
@@ -42,6 +77,7 @@ export async function loadTemplate(dir: string, pack: Pack): Promise<Template> {
   if (!issues.length) {
     for (const f of promptFiles(raw)) if (!existsSync(join(dir, f))) issues.push({ path: '', message: `找不到提示词文件 ${f}` });
   }
+  if (!issues.length) issues.push(...(await checkPromptVars(raw, dir, pack, lineOf)));
   if (issues.length) throw new TemplateError(dir, issues);
 
   const h = createHash('sha256').update(text);

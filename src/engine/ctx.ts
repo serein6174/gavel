@@ -70,15 +70,16 @@ export function nextName(ctx: Ctx, stage: StageSpec): string {
 // 调一次模型：进度显示、日志文件、累计花费都在这里处理
 export async function agent(
   ctx: Ctx, stage: StageSpec, a: Attempt, label: string, role: string,
-  call: { access: Access; system?: string; prompt: string; schema?: object; resume?: string },
+  call: { access: Access; system?: string; prompt: string; schema?: object; resume?: string; inWorkspace?: boolean },
 ): Promise<AgentResult> {
   const model = modelOf(ctx, role);
   const ev = (kind: 'start' | 'tool' | 'cmd' | 'file' | 'text', text: string) =>
     ctx.desk.progress(ctx.run, { label, kind, text, at: new Date().toISOString() });
   ev('start', `${label}：${model}${call.resume ? '（续接会话）' : ''}`);
-  // 只读的积木看仓库本身；要写、要跑命令的在工作区里
-  const cwd = call.access === 'write' ? ctx.ws.workPath() : ctx.ws.sourcePath();
-  const r = await callAgent({ ...call, agent: model, cwd, logFile: join(attemptDir(ctx.run.id, stage.id, a.n), `${label}.jsonl`), onEvent: ev });
+  // 只读的积木看仓库本身；要写、要跑命令的，以及要看改动的（复核）在工作区里
+  const { inWorkspace, ...rest } = call;
+  const cwd = call.access === 'write' || inWorkspace ? ctx.ws.workPath() : ctx.ws.sourcePath();
+  const r = await callAgent({ ...rest, agent: model, cwd, logFile: join(attemptDir(ctx.run.id, stage.id, a.n), `${label}.jsonl`), onEvent: ev });
   ctx.run.costUsd += r.costUsd ?? 0;
   a.costUsd = (a.costUsd ?? 0) + (r.costUsd ?? 0);
   await save(ctx);
