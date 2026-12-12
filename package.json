@@ -1,0 +1,17 @@
+{
+  "name": "paiban",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "多模型协作编程工作流：模型互相比较、交叉审查，你来拍板",
+  "bin": { "paiban": "./bin/paiban" },
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0"
+  }
+}
