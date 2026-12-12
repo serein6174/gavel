@@ -35,12 +35,15 @@ export function NewRun({ onCreated }: { onCreated: (id: string) => void }) {
     return () => { live = false; };
   }, [templateId, rolesKey, !!template]);
 
+  const budgetText = budget[templateId];
+  const budgetBad = budgetText !== undefined && budgetText.trim() !== '' && !(Number(budgetText) > 0);
+
   const start = async () => {
     setBusy(true);
     setError('');
     try {
-      const b = Number(budget[templateId] ?? template?.budgetUsd ?? 0);
-      onCreated(await api.newRun(repo, request, templateId, roles, { params: params[templateId], budgetUsd: b > 0 ? b : undefined }));
+      // 留空就是不限（传 0）；没动过输入框就用模板里写的
+      onCreated(await api.newRun(repo, request, templateId, roles, { params: params[templateId], budgetUsd: budgetText === undefined ? undefined : budgetText.trim() ? Number(budgetText) : 0 }));
     } catch (e: any) {
       setError(clean(e));
       setBusy(false);
@@ -48,7 +51,7 @@ export function NewRun({ onCreated }: { onCreated: (id: string) => void }) {
   };
 
   const field = 'w-full rounded-md border border-line bg-bg px-3 py-2 text-sm outline-none focus:border-accent-dim';
-  const blocked = !!template?.error || check.errors.length > 0;
+  const blocked = !!template?.error || check.errors.length > 0 || budgetBad;
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto max-w-2xl space-y-6 p-8">
@@ -105,6 +108,7 @@ export function NewRun({ onCreated }: { onCreated: (id: string) => void }) {
               <label className="mb-1.5 block text-sm text-mute">花费上限（美元，留空不限）</label>
               <input aria-label="花费上限" className={field} inputMode="decimal" placeholder="不限" value={budget[templateId] ?? (template.budgetUsd ? String(template.budgetUsd) : '')}
                 onChange={(e) => setBudget({ ...budget, [templateId]: e.target.value })} />
+              {budgetBad && <p className="mt-1 text-xs text-bad">只写数字，比如 5</p>}
             </div>
           </div>
         )}

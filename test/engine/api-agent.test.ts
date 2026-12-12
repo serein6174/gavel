@@ -14,12 +14,17 @@ import { checkBindings, resolveRoles } from '../../src/template/validate.ts';
 
 const requests: any[] = [];
 let replies: string[] = [];
+// 想让接口原样返回某个状态码和内容时往这里放
+const raw: { status: number; body: string }[] = [];
 const server = createServer((req, res) => {
   let body = '';
   req.on('data', (d) => { body += d; });
   req.on('end', () => {
     requests.push({ url: req.url, auth: req.headers.authorization, body: JSON.parse(body) });
-    if (req.headers.authorization !== 'Bearer sk-test') { res.writeHead(401).end('{"error":"bad key"}'); return; }
+    // 有的接口报错时会把请求头回显出来
+    if (req.headers.authorization !== 'Bearer sk-test') { res.writeHead(401).end(`{"error":"bad key ${req.headers.authorization}"}`); return; }
+    const forced = raw.shift();
+    if (forced) { res.writeHead(forced.status, { 'content-type': 'text/plain' }).end(forced.body); return; }
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ choices: [{ message: { content: replies.shift() ?? '好的' } }], usage: { prompt_tokens: 1000, completion_tokens: 500 } }));
   });
@@ -83,4 +88,34 @@ test('角色绑定：接口模型不能当主笔和复核；当评审可以，�
   const asAuthor = checkBindings(t, resolveRoles(t, { author: 'deepseek' }));
   assert.match(asAuthor.errors[0], /「主笔」要在工作区里干活/);
   assert.match(checkBindings(t, resolveRoles(t, { reviewer: 'deepseek' })).errors[0], /「复核」要在工作区里干活/);
+});
+
+test('缺了必填字段算不合格，会重试；一直不合格就报错，并带上已经花掉的钱', async () => {
+  const schema = { type: 'object', required: ['final_plan'] };
+  replies = ['{"foo":1}', '{"final_plan":"好"}'];
+  assert.deepEqual((await call({ schema })).structured, { final_plan: '好' });
+  replies = ['{"foo":1}', '{"foo":1}', '{"foo":1}'];
+  const e: any = await call({ schema }).catch((x) => x);
+  assert.match(e.message, /连续 3 次没有按格式输出：缺少字段 final_plan/);
+  assert.equal(e.costUsd, (3 * (1000 * 1 + 500 * 2)) / 1e6);
+});
+
+test('接口返回 200 但没有内容、返回网页、回显密钥：都报得清楚，密钥不外泄', async () => {
+  raw.push({ status: 200, body: '{"error":{"message":"quota"}}' });
+  await assert.rejects(call(), /模型 deepseek 的接口没有返回内容：.*quota/);
+  raw.push({ status: 200, body: '<html>502 Bad Gateway</html>' });
+  await assert.rejects(call(), /模型 deepseek 的接口返回的不是 JSON/);
+  process.env.TEST_API_KEY = 'sk-wrong-secret';
+  const e: any = await call().catch((x) => x);
+  process.env.TEST_API_KEY = 'sk-test';
+  assert.match(e.message, /接口返回 401/);
+  assert.ok(!e.message.includes('sk-wrong-secret') && e.message.includes('***'));
+});
+
+test('接口不认 response_format 时去掉再试', async () => {
+  requests.length = 0;
+  raw.push({ status: 400, body: '{"error":"response_format not supported"}' });
+  replies = ['{"a":1}'];
+  assert.deepEqual((await call({ schema: { type: 'object' } })).structured, { a: 1 });
+  assert.ok(requests[0].body.response_format && !requests[1].body.response_format);
 });

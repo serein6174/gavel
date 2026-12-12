@@ -36,6 +36,7 @@ export const execute: KindHandler = {
     node.session = r.sessionId;
     const committed = await ws.commit(`gavel: ${stage.name}第 ${round} 轮`);
     if (!committed) desk.notice(run, 'warn', '本轮没有产生代码改动');
+    a.meta = { changed: !!committed };
 
     const log = join(dir, 'exec-log.md');
     await writeFile(log, `${before}\n\n# 第 ${round} 轮${node.feedback ? '（修复复核问题）' : ''}\n\n${r.text}\n`);
@@ -74,7 +75,8 @@ export const execute: KindHandler = {
   },
 
   async auto(ctx, stage) {
-    const empty = !(await read(outputFile(ctx.run, pending(ctx, stage), 'main'))).trim();
-    return { outcome: { type: 'final' }, issue: empty ? `${stage.name}这一轮没有产生任何改动` : undefined };
+    // 看这一轮有没有改东西，而不是看相对基线的累计改动：修复轮什么都没改也要算状况
+    const unchanged = pending(ctx, stage).meta?.changed === false;
+    return { outcome: { type: 'final' }, issue: unchanged ? `${stage.name}这一轮没有产生任何改动` : undefined };
   },
 };

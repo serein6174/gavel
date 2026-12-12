@@ -192,6 +192,7 @@ export function validate(doc: unknown, pack: Pack): RawIssue[] {
       else {
         n.roles.forEach((r: any, k: number) => { if (!(r in roles)) err([...at, 'roles', k], `角色 ${r} 没有定义`); });
         if (kind === 'parallel' && n.roles.length < 2) err([...at, 'roles'], 'parallel 至少要两个角色');
+        if (new Set(n.roles).size !== n.roles.length) err([...at, 'roles'], '同一个角色不能写两次；想让同一个模型出两份，就定义两个角色、绑同一个模型');
         if (kind === 'judge' && n.roles.length !== 1) err([...at, 'roles'], '多个评委还不支持，目前 judge 只能有一个角色');
       }
     } else {
@@ -226,8 +227,13 @@ export function validate(doc: unknown, pack: Pack): RawIssue[] {
     if (kind === 'run') {
       for (const k of ['system', 'prompt']) if (n[k] !== undefined) err([...at, k], 'run 直接执行命令，不需要提示词');
       if (!isStr(n.command)) err([...at, 'command'], 'run 缺少要执行的命令 command');
-      else for (const m of n.command.matchAll(/\$\{params\.([\w-]+)\}/g)) if (!(m[1] in params)) err([...at, 'command'], `命令里用了不存在的参数 ${m[1]}`);
-      if (n.timeout_sec !== undefined && !(Number.isInteger(n.timeout_sec) && n.timeout_sec > 0)) err([...at, 'timeout_sec'], 'timeout_sec 应该是正整数（秒）');
+      else if (!n.command.trim()) err([...at, 'command'], 'run 的命令不能是空的');
+      else {
+        for (const m of n.command.matchAll(/\$\{params\.([\w-]+)\}/g)) if (!(m[1] in params)) err([...at, 'command'], `命令里用了不存在的参数 ${m[1]}`);
+        // 写错的占位符（少个 s、多了空格）会原样交给 sh，到运行时才报错
+        for (const m of n.command.matchAll(/\$\{\s*params?\b[^}]*\}/g)) if (!/^\$\{params\.[\w-]+\}$/.test(m[0])) err([...at, 'command'], `参数的写法是 \${params.名字}，这里写成了 ${m[0]}`);
+      }
+      if (n.timeout_sec !== undefined && !(Number.isInteger(n.timeout_sec) && n.timeout_sec > 0 && n.timeout_sec <= 86400)) err([...at, 'timeout_sec'], 'timeout_sec 应该是 1 到 86400 之间的整数（秒）');
     } else if (kind !== 'deliver') {
       checkPrompt('system', kind === 'chat');
       checkPrompt('prompt', kind !== 'chat');
@@ -241,6 +247,7 @@ export function validate(doc: unknown, pack: Pack): RawIssue[] {
     only('mode', ['judge']);
     only('anonymize', ['judge']);
     only('blind', ['parallel']);
+    if (n.blind !== undefined && typeof n.blind !== 'boolean') err([...at, 'blind'], 'blind 只能写 true 或 false');
     only('command', ['run']);
     only('timeout_sec', ['run']);
     only('action', ['deliver']);

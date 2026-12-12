@@ -41,9 +41,13 @@ export const commands: Record<CliKind, string> = { claude: 'claude', codex: 'cod
 
 const running = new Set<ChildProcess>();
 const aborts = new Set<AbortController>();
+// 别处起的子进程（如模板里的命令）在这里登记怎么杀
+const killers = new Set<() => void>();
+export const onKillAll = (fn: () => void) => { killers.add(fn); };
 export function killAll() {
   for (const p of running) p.kill('SIGTERM');
   for (const a of aborts) a.abort();
+  for (const k of killers) k();
 }
 
 export async function callAgent(c: AgentCall): Promise<AgentResult> {

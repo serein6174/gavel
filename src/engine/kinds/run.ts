@@ -14,9 +14,8 @@ const fingerprint = (repo: string, command: string) => createHash('sha256').upda
 
 // 模板里的命令会直接在你的机器上执行，所以每个仓库里每条命令第一次跑之前都要你点头
 async function approve(ctx: Ctx, stage: StageSpec, command: string): Promise<void> {
-  const settings = await loadSettings();
   const fp = fingerprint(ctx.ws.ref.repo, command);
-  if (settings.allowedCommands?.includes(fp)) return;
+  if ((await loadSettings()).allowedCommands?.includes(fp)) return;
   const ans = await ask(ctx, stage, {
     title: `允许「${stage.name}」执行这条命令吗？`,
     summary: `${command}\n\n在工作区里执行：${ctx.ws.workPath()}\n命令来自这次运行用的流程模板。`,
@@ -29,7 +28,11 @@ async function approve(ctx: Ctx, stage: StageSpec, command: string): Promise<voi
   }, false);
   await decide(ctx, stage, ans.key === 'n' ? 'command-denied' : 'command-allowed', command);
   if (ans.key === 'n') throw new Pause(`没有执行「${stage.name}」的命令，运行已暂停`);
-  if (ans.key === 'y') await saveSettings({ ...settings, allowedCommands: [...(settings.allowedCommands ?? []), fp] });
+  if (ans.key === 'y') {
+    // 卡片可能挂了很久，期间设置也许改过：重新读一遍再追加，免得把别的改动盖掉
+    const now = await loadSettings();
+    await saveSettings({ ...now, allowedCommands: [...new Set([...(now.allowedCommands ?? []), fp])] });
+  }
 }
 
 // 失败时交给执行积木的话：命令、退出码、输出的末尾
@@ -37,11 +40,15 @@ function failure(check: { command: string; exitCode: number; tail: string }): st
   return `命令 \`${check.command}\` 没有通过（退出码 ${check.exitCode}）。请修到它通过。输出末尾：\n\n${check.tail}`;
 }
 
+// 这些退出码说明命令本身没跑起来（超时、没权限、找不到），不是改动的问题，交给模型去修只会白花钱
+const BROKEN: Record<number, string> = { 124: '超时', 126: '没有执行权限', 127: '找不到命令' };
+
 export const run: KindHandler = {
-  subtitle: (_ctx, stage) => `执行命令：${stage.command}`,
+  subtitle: (ctx, stage) => `执行命令：${commandOf(ctx, stage)}`,
 
   async produce(ctx, stage, a) {
     const command = commandOf(ctx, stage);
+    if (!command.trim()) throw new Error(`「${stage.name}」要执行的命令是空的。空命令会被当成通过，所以不执行；请检查新建运行时填的参数`);
     await approve(ctx, stage, command);
     const head = await alignWorkspace(ctx, stage);
     ctx.desk.progress(ctx.run, { label: stage.id, kind: 'cmd', text: command, at: new Date().toISOString() });
@@ -85,6 +92,13 @@ export const run: KindHandler = {
   async auto(ctx, stage) {
     const check = JSON.parse(await read(outputFile(ctx.run, pending(ctx, stage), 'main')));
     if (check.passed) return { outcome: { type: 'passed', value: true } };
+    const broken = BROKEN[check.exitCode];
+    if (broken) {
+      return {
+        outcome: { type: 'passed', value: false, feedback: failure(check) }, must: true,
+        issue: `${stage.name}的命令没能正常跑起来（${broken}，退出码 ${check.exitCode}）。这多半是环境问题：工作区是新建的，可能还没装依赖`,
+      };
+    }
     // 不在循环里就没处打回，只能叫人
     return { outcome: { type: 'passed', value: false, feedback: failure(check) }, issue: `${stage.name}没有通过（退出码 ${check.exitCode}）`, must: !feedbackLoop(ctx, stage) };
   },

@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { createRun, drive } from '../../src/engine/driver.ts';
 import { USER_TEMPLATES } from '../../src/paths.ts';
-import { loadSettings } from '../../src/settings.ts';
+import { loadSettings, saveSettings } from '../../src/settings.ts';
+import { createGitWorkspace, openWorkspace } from '../../src/workspace.ts';
 import { finalAttempt, loadRun, outputFile } from '../../src/state.ts';
 import { makeRepo, readCalls, useFake, useFakeWith, type FakeResponse } from './helpers.ts';
 import { ScriptedDesk, type ScriptedAnswer } from './scripted-desk.ts';
@@ -161,4 +162,92 @@ test('对你匿名：字母和角色的对应是打乱的，拍板前不显示�
   } finally {
     Math.random = saved;
   }
+});
+
+test('命令超时：按时返回，连它起的子进程一起杀掉', async () => {
+  const ws = openWorkspace(await createGitWorkspace(makeRepo(), 'timeout'));
+  await ws.ensure();
+  const t0 = Date.now();
+  const r = await ws.exec('sleep 30; echo 不该出现', 500);
+  assert.equal(r.code, 124);
+  assert.ok(Date.now() - t0 < 3000, `超时 0.5 秒，却等了 ${Date.now() - t0} 毫秒`);
+  assert.match(r.output, /超过 1 秒|已终止/);
+});
+
+test('命令没能跑起来（找不到命令）：不打回给模型，直接叫人', async () => {
+  const repo = makeRepo();
+  const script = useFakeWith(passOnly);
+  const run = await createRun(repo, '需求', 'checked', {}, { params: { check_command: 'no-such-command-xyz' } });
+  const desk = new ScriptedDesk({ answers: [{ title: '允许「检查」', answer: { key: 'o' } }, { title: '检查没有通过', answer: { key: 'y' } }, N('合并到仓库')] });
+  const seen: (string | undefined)[] = [];
+  const first = desk.decide.bind(desk);
+  desk.decide = async (s, card) => { seen.push(card.why); return first(s, card); };
+  await drive(run, desk);
+  assert.ok(desk.exhausted && run.done);
+  assert.match(seen[1]!, /没能正常跑起来（找不到命令，退出码 127）/);
+  assert.equal(readCalls(script).filter((c) => c.system.startsWith('你是主笔工程师')).length, 1, '环境问题不该让主笔再跑一轮');
+});
+
+test('空命令不能当成通过：新建时就拦住', async () => {
+  const repo = makeRepo();
+  await assert.rejects(createRun(repo, '需求', 'checked', {}, { params: { check_command: '   ' } }), /「检查」要执行的命令是空的/);
+});
+
+test('点「以后不再问」时，不会把等卡片期间别处改的设置盖掉', async () => {
+  const repo = makeRepo();
+  useFakeWith(passOnly);
+  const run = await createRun(repo, '需求', 'checked', {}, { params: { check_command: 'true # 设置' } });
+  const desk = new ScriptedDesk({ answers: [Y('允许「检查」'), N('合并到仓库')] });
+  const first = desk.decide.bind(desk);
+  desk.decide = async (s, card) => {
+    if (card.title.includes('允许')) await saveSettings({ ...(await loadSettings()), claudePath: '/new/claude' });
+    return first(s, card);
+  };
+  await drive(run, desk);
+  const after = await loadSettings();
+  assert.equal(after.claudePath, '/new/claude');
+  await saveSettings({ ...after, claudePath: undefined });
+});
+
+test('预算到了也不拦合并这种不花钱的步骤', async () => {
+  const repo = makeRepo();
+  useFakeWith(passOnly);
+  const run = await createRun(repo, '需求', 'quick', {}, { budgetUsd: 1 });
+  const desk = new ScriptedDesk({ answers: [Y('主笔产出'), Y('复核结论'), N('合并到仓库')] });
+  const first = desk.decide.bind(desk);
+  // 复核拍板时把花费记到超过预算：下一步是合并，不该出预算卡
+  desk.decide = async (s, card) => { if (card.title.includes('复核')) run.costUsd = 2; return first(s, card); };
+  await drive(run, desk);
+  assert.ok(desk.exhausted && run.done);
+  assert.equal((await createRun(repo, '需求', 'checked', {}, { budgetUsd: 0 })).budgetUsd, undefined, '明确给 0 表示不限，不回落到模板里写的上限');
+});
+
+test('匿名的并行积木：进度里不出现模型名和产出内容', async () => {
+  const repo = makeRepo();
+  useFake('default');
+  const run = await createRun(repo, '加一个问候函数');
+  const desk = new ScriptedDesk({ chat: [null], answers: [Y('方向简报')] });
+  const progress: string[] = [];
+  desk.progress = ((_s: unknown, ev: { label: string; text: string }) => { progress.push(`${ev.label}｜${ev.text}`); }) as any;
+  await assert.rejects(drive(run, desk), /答案脚本用完了/);
+  const plan = progress.filter((p) => p.startsWith('plan') || p.startsWith('规划'));
+  assert.deepEqual(plan, ['plan｜2 个模型各自在出方案（匿名，过程不显示）']);
+});
+
+test('自动档下，修复轮什么都没改也算状况', async () => {
+  const repo = makeRepo();
+  // 修复时不写任何文件
+  useFakeWith((rs) => rs.map((r) => (r.when === '请逐条修复' ? { ...r, writes: undefined } : r)));
+  const dir = join(USER_TEMPLATES, 'checked-issue');
+  cpSync(join(USER_TEMPLATES, 'checked'), dir, { recursive: true });
+  const f = join(dir, 'template.yaml');
+  const { writeFileSync } = await import('node:fs');
+  writeFileSync(f, readFileSync(f, 'utf8').replace('output: { type: changeset }\n        gate: auto', 'output: { type: changeset }\n        gate: on-issue'));
+  const run = await createRun(repo, '需求', 'checked-issue');
+  const desk = new ScriptedDesk({ answers: [{ title: '允许「检查」', answer: { key: 'o' } }, Y('主笔产出')] });
+  const seen: (string | undefined)[] = [];
+  const first = desk.decide.bind(desk);
+  desk.decide = async (s, card) => { seen.push(card.why); return first(s, card); };
+  await assert.rejects(drive(run, desk), /答案脚本用完了/);
+  assert.equal(seen[1], '主笔这一轮没有产生任何改动');
 });

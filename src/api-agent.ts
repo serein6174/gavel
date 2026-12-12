@@ -37,26 +37,46 @@ export async function callApi(c: AgentCall, m: ApiModel, signal?: AbortSignal): 
   let text = '';
   let structured: unknown;
   let costUsd = 0;
-  // 输出不是合格的 JSON 时再要一次
+  // 出错时把已经花掉的钱带出去，调用方要入账；报错和日志里不能出现密钥（有的接口会把请求头回显出来）
+  const fail = (message: string) => Object.assign(new Error(message.replaceAll(key, '***')), { costUsd });
+  const url = `${m.baseUrl.replace(/\/$/, '')}/chat/completions`;
+  // 有的接口不认 response_format，会直接报 400：那就去掉再试，反正提示词里已经把格式说清楚了
+  let jsonMode = !!c.schema;
+  // 输出不合格时再要一次，最多三次
   for (let attempt = 1; ; attempt++) {
-    const res = await fetch(`${m.baseUrl.replace(/\/$/, '')}/chat/completions`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
-      body: JSON.stringify({ model: m.model, messages, ...(c.schema ? { response_format: { type: 'json_object' } } : {}) }),
-      signal,
-    });
-    const body = await res.text();
-    if (c.logFile) await appendFile(c.logFile, JSON.stringify({ at: new Date().toISOString(), status: res.status, body: body.slice(0, 20000) }) + '\n');
-    if (!res.ok) throw new Error(`模型 ${m.name} 的接口返回 ${res.status}：${body.slice(0, 300)}`);
-    const data = JSON.parse(body);
-    text = data.choices?.[0]?.message?.content ?? '';
+    const post = async () => {
+      const timeout = AbortSignal.timeout(10 * 60 * 1000);
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
+        body: JSON.stringify({ model: m.model, messages, ...(jsonMode ? { response_format: { type: 'json_object' } } : {}) }),
+        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      }).catch((e) => { throw fail(`连不上模型 ${m.name} 的接口（${url}）：${e?.message ?? e}`); });
+      const body = await res.text();
+      if (c.logFile) await appendFile(c.logFile, JSON.stringify({ at: new Date().toISOString(), status: res.status, body: body.slice(0, 20000).replaceAll(key, '***') }) + '\n');
+      return { res, body };
+    };
+    let { res, body } = await post();
+    if (res.status === 400 && jsonMode) { jsonMode = false; ({ res, body } = await post()); }
+    if (!res.ok) throw fail(`模型 ${m.name} 的接口返回 ${res.status}：${body.slice(0, 300)}`);
+    let data: any;
+    try { data = JSON.parse(body); } catch { throw fail(`模型 ${m.name} 的接口返回的不是 JSON（可能是网关的报错页）：${body.slice(0, 200)}`); }
     const u = data.usage ?? {};
     costUsd += ((u.prompt_tokens ?? 0) * (m.priceIn ?? 0) + (u.completion_tokens ?? 0) * (m.priceOut ?? 0)) / 1e6;
+    const content = data.choices?.[0]?.message?.content;
+    if (data.error || typeof content !== 'string') throw fail(`模型 ${m.name} 的接口没有返回内容：${JSON.stringify(data.error ?? data).slice(0, 300)}`);
+    text = content;
     if (!c.schema) break;
-    try { structured = parseJson(text); break; } catch (e: any) {
-      if (attempt >= 3) throw new Error(`模型 ${m.name} 连续 ${attempt} 次没有按格式输出：${e.message}`);
-      messages.push({ role: 'assistant', content: text }, { role: 'user', content: '上面的输出不是合格的 JSON。请只输出一个符合要求的 JSON 对象。' });
-    }
+    let problem: string | undefined;
+    try {
+      structured = parseJson(text);
+      // 至少把必填字段查一遍：缺了字段的结果往下传，会在别处炸成看不懂的错
+      const missing = ((c.schema as any).required ?? []).filter((k: string) => (structured as any)?.[k] === undefined);
+      if (missing.length) problem = `缺少字段 ${missing.join('、')}`;
+    } catch (e: any) { problem = e.message; }
+    if (!problem) break;
+    if (attempt >= 3) throw fail(`模型 ${m.name} 连续 ${attempt} 次没有按格式输出：${problem}`);
+    messages.push({ role: 'assistant', content: text }, { role: 'user', content: `上面的输出不合格（${problem}）。请只输出一个符合要求的 JSON 对象。` });
   }
   messages.push({ role: 'assistant', content: text });
   await mkdir(join(HOME, 'sessions'), { recursive: true });

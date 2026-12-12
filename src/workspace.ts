@@ -1,9 +1,17 @@
 // 工作区：积木干活的那个可写、可回退的目录。引擎只认这个接口，不直接碰 git。
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
+import { onKillAll } from './agents.ts';
 import * as g from './git.ts';
 import { HOME } from './store.ts';
+
+// 正在跑的命令。按进程组杀，连同它们起的子进程
+const commands = new Set<ChildProcess>();
+function killGroup(child: ChildProcess) {
+  try { process.kill(-child.pid!, 'SIGKILL'); } catch { child.kill('SIGKILL'); }
+}
+onKillAll(() => { for (const c of commands) killGroup(c); });
 
 export interface WorkspaceRef {
   kind: 'git';
@@ -67,19 +75,29 @@ class GitWorkspace implements Workspace {
   workPath() { return this.ref.path; }
   exec(command: string, timeoutMs: number): Promise<{ code: number; output: string }> {
     return new Promise((resolve) => {
-      const child = spawn('sh', ['-c', command], { cwd: this.ref.path, stdio: ['ignore', 'pipe', 'pipe'] });
+      // 单独一个进程组：超时或退出应用时连它起的子进程一起杀掉，不然 npm test 之类挂住了杀不干净
+      const child = spawn('sh', ['-c', command], { cwd: this.ref.path, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+      commands.add(child);
       let output = '';
       // 输出太长只留末尾，够看失败原因就行
       const add = (d: Buffer) => { output = (output + d.toString()).slice(-200_000); };
       child.stdout.on('data', add);
       child.stderr.on('data', add);
-      let timedOut = false;
-      const timer = setTimeout(() => { timedOut = true; child.kill('SIGKILL'); }, timeoutMs);
-      child.on('error', (e) => { clearTimeout(timer); resolve({ code: 127, output: `${output}\n${e.message}` }); });
-      child.on('close', (code) => {
+      let done = false;
+      const finish = (r: { code: number; output: string }) => {
+        if (done) return;
+        done = true;
         clearTimeout(timer);
-        resolve(timedOut ? { code: 124, output: `${output}\n（超过 ${Math.round(timeoutMs / 1000)} 秒，已终止）` } : { code: code ?? 1, output });
-      });
+        commands.delete(child);
+        resolve(r);
+      };
+      // 到时间就杀并立刻返回，不等输出管道关闭（孙进程可能还握着）
+      const timer = setTimeout(() => {
+        killGroup(child);
+        finish({ code: 124, output: `${output}\n（超过 ${Math.round(timeoutMs / 1000)} 秒，已终止）` });
+      }, timeoutMs);
+      child.on('error', (e) => finish({ code: 127, output: `${output}\n${e.message}` }));
+      child.on('close', (code, signal) => finish({ code: code ?? (signal ? 137 : 1), output }));
     });
   }
   describe() { return `工作区：${this.ref.path}（分支 ${this.ref.branch}）`; }

@@ -85,6 +85,9 @@ export function stageArtifacts(run: RunV2, t: Template, stageId: string): { arti
     case 'verify':
       list = [{ kind: 'verify', label: type.label, json: f('main'), md: f('report') }];
       break;
+    case 'run':
+      list = [md(type.label, f('report'))];
+      break;
   }
   const artifacts = list.filter((x) => existsSync(x.kind === 'review' || x.kind === 'verify' ? x.json : x.path));
   return { artifacts, layout: s.kind === 'parallel' && artifacts.length === 2 ? 'compare' : undefined };

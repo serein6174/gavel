@@ -81,22 +81,33 @@ export function nextName(ctx: Ctx, stage: StageSpec): string {
 // 调一次模型：进度显示、日志文件、累计花费都在这里处理
 export async function agent(
   ctx: Ctx, stage: StageSpec, a: Attempt, label: string, role: string,
-  call: { access: Access; system?: string; prompt: string; schema?: object; resume?: string; inWorkspace?: boolean },
+  // quiet：不往进度里推这次调用的内容和模型名（匿名的并行产出用，免得从进度里对出谁是谁）
+  call: { access: Access; system?: string; prompt: string; schema?: object; resume?: string; inWorkspace?: boolean; quiet?: boolean },
 ): Promise<AgentResult> {
   const model = modelOf(ctx, role);
-  const ev = (kind: 'start' | 'tool' | 'cmd' | 'file' | 'text', text: string) =>
-    ctx.desk.progress(ctx.run, { label, kind, text, at: new Date().toISOString() });
+  const ev = (kind: 'start' | 'tool' | 'cmd' | 'file' | 'text', text: string) => {
+    if (!call.quiet) ctx.desk.progress(ctx.run, { label, kind, text, at: new Date().toISOString() });
+  };
   ev('start', `${label}：${model}${call.resume ? '（续接会话）' : ''}`);
   // 只读的积木看仓库本身；要写、要跑命令的，以及要看改动的（复核）在工作区里
-  const { inWorkspace, ...rest } = call;
+  const { inWorkspace, quiet: _quiet, ...rest } = call;
   // 走接口的模型没有工具，只读的步骤交给它时按「不碰仓库」来调
   if (modelInfo(model)?.api && rest.access === 'read') rest.access = 'none';
   const cwd = call.access === 'write' || inWorkspace ? ctx.ws.workPath() : ctx.ws.sourcePath();
-  const r = await callAgent({ ...rest, agent: model, cwd, logFile: join(attemptDir(ctx.run.id, stage.id, a.n), `${label}.jsonl`), onEvent: ev });
-  ctx.run.costUsd += r.costUsd ?? 0;
-  a.costUsd = (a.costUsd ?? 0) + (r.costUsd ?? 0);
-  await save(ctx);
-  return r;
+  const charge = async (usd: number) => {
+    ctx.run.costUsd += usd;
+    a.costUsd = (a.costUsd ?? 0) + usd;
+    await save(ctx);
+  };
+  try {
+    const r = await callAgent({ ...rest, agent: model, cwd, logFile: join(attemptDir(ctx.run.id, stage.id, a.n), `${label}.jsonl`), onEvent: ev });
+    await charge(r.costUsd ?? 0);
+    return r;
+  } catch (e: any) {
+    // 调用失败前花掉的钱也要算，不然预算看不到
+    if (typeof e?.costUsd === 'number') await charge(e.costUsd);
+    throw e;
+  }
 }
 
 // 解析提示词引用：内置的从领域包取，其余从运行目录里的模板副本读

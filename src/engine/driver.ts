@@ -10,7 +10,7 @@ import {
 import { newRunId } from '../store.ts';
 import { loadTemplate, templateDir } from '../template/load.ts';
 import type { Kind, StageSpec } from '../template/types.ts';
-import { checkBindings, resolveRoles } from '../template/validate.ts';
+import { checkBindings, order, resolveRoles } from '../template/validate.ts';
 import { createGitWorkspace, openWorkspace } from '../workspace.ts';
 import { ask, decide, feedbackLoop, pending, save, Pause, type AutoResult, type Ctx, type KindHandler, type Outcome } from './ctx.ts';
 import { chat } from './kinds/chat.ts';
@@ -45,7 +45,13 @@ export async function createRun(
   }
   for (const k of Object.keys(opts.params ?? {})) if (!(k in t.params)) throw new Error(`模板里没有参数 ${k}`);
   params.request = request;
-  const budgetUsd = opts.budgetUsd ?? t.limits?.budget_usd;
+  for (const s of order(t)) {
+    if (s.kind === 'run' && !s.command!.replace(/\$\{params\.([\w-]+)\}/g, (_m, k: string) => params[k] ?? '').trim()) {
+      throw new Error(`「${s.name}」要执行的命令是空的，请填上对应的参数`);
+    }
+  }
+  // 明确给 0 表示这次不设上限；没给就用模板里写的
+  const budgetUsd = opts.budgetUsd === 0 ? undefined : (opts.budgetUsd ?? t.limits?.budget_usd);
 
   const id = newRunId();
   const workspace = await createGitWorkspace(repoArg, id);
@@ -129,6 +135,8 @@ export async function drive(run: RunV2, desk: Desk): Promise<void> {
 // 花费到了上限就停下来问。返回 false 表示你选了先停
 async function withinBudget(ctx: Ctx, stage: StageSpec): Promise<boolean> {
   const { run } = ctx;
+  // 跑命令和合并不花钱，不该被预算拦住
+  if (stage.kind === 'run' || stage.kind === 'deliver') return true;
   if (!run.budgetUsd || run.costUsd < run.budgetUsd) return true;
   const step = run.budgetStep ?? run.budgetUsd;
   const ans = await ask(ctx, stage, {

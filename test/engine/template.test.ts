@@ -85,6 +85,8 @@ const BAD: [string, (t: string) => string, string, string?][] = [
   ['预算写错', (t) => t.replace('stages:\n', 'limits: { budget_usd: -1 }\n\nstages:\n'), 'budget_usd 应该是大于 0 的数字'],
   ['run 缺命令', (t) => t.replace('      - id: verify\n', RUN.replace('        command: npm test\n', '') + '      - id: verify\n'), 'run 缺少要执行的命令'],
   ['run 用了不存在的参数', (t) => t.replace('      - id: verify\n', RUN.replace('npm test', '${params.cmd}') + '      - id: verify\n'), '命令里用了不存在的参数 cmd'],
+  ['run 的参数占位写错', (t) => t.replace('      - id: verify\n', RUN.replace('npm test', '${param.cmd}') + '      - id: verify\n'), '参数的写法是 ${params.名字}'],
+  ['同一个角色写两次', (t) => t.replace('roles: [planner_a, planner_b]', 'roles: [planner_a, planner_a]'), '同一个角色不能写两次'],
   ['run 带了角色', (t) => t.replace('      - id: verify\n', RUN.replace('        kind: run\n', '        kind: run\n        role: author\n') + '      - id: verify\n'), 'run 不需要角色'],
   ['未知字段', (t) => t.replace('kind: chat', 'kind: chat\n    colour: red'), '未知字段 colour', 'colour: red'],
   ['编号重复', (t) => t.replace('- id: review', '- id: plan'), '编号 plan 重复了'],
