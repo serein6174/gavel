@@ -133,7 +133,7 @@ cp templates/default/template.yaml ~/.gavel/templates/mine/
 代码里和系统相关的地方（起命令、连子进程一起杀、找 `claude` / `codex`、路径判断、密钥保存）都按 Windows 的规则写了分支，但**还没有在 Windows 真机上跑过**，遇到问题请提 issue。已知要注意的：
 
 - `claude`、`codex` 要先装好并登录，在命令提示符里能直接敲出来。它们如果是 npm 装的 `.cmd` 包装也能找到；找不到时在「设置」里填完整路径。
-- 模板里的命令交给 `cmd.exe` 执行，所以要写 Windows 能认的命令（比如 `npm test` 可以，`grep`、`&&` 之外的 sh 写法不行）。
+- 模板里的命令交给 `cmd.exe` 执行，所以要写 Windows 能认的命令（`npm test`、`a && b` 可以；`grep` 这类 Unix 命令和 sh 特有的语法不行）。
 - 在界面里填的接口密钥用 Windows 自带的账户凭据保护（DPAPI）加密保存。
 - 命令行用 `node bin/gavel …`，或者 `npm link` 之后直接用 `gavel …`。
 - codex 的只读、只写工作区沙箱在 Windows 上的支持情况取决于 codex 自己。
