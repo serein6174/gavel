@@ -96,17 +96,17 @@ ipcMain.handle('todos:add', async (_e, t: { text: string; repo: string; template
   await addTodo({ ...t, repo });
 });
 ipcMain.handle('todos:remove', (_e, id: string) => removeTodo(id));
-ipcMain.handle('todos:run', async (_e, id: string, templateId: string) => {
+ipcMain.handle('todos:run', async (_e, id: string, templateId: string, opts?: { roles?: Record<string, string>; params?: Record<string, string>; budgetUsd?: number }) => {
   const todo = (await listTodos()).find((x) => x.id === id);
   if (!todo) throw new Error('这条待办已经不在了');
   if (todo.runId) throw new Error('这条待办已经跑过了');
   if (manager.activeIn(todo.repo) >= MAX_ACTIVE_PER_REPO) throw new Error(`这个仓库已经有 ${MAX_ACTIVE_PER_REPO} 个运行在进行，先处理完一个再跑下一条`);
   const dir = templateDir(templateId);
   if (!dir) throw new Error(`没有名为 ${templateId} 的模板`);
-  // 沿用这个模板上次选的模型，模板里已经没有的角色不带
+  // 没特意选的角色沿用这个模板上次选的模型，模板里已经没有的角色不带
   const known = Object.keys((await loadTemplate(dir, codePack)).roles);
-  const roles = Object.fromEntries(Object.entries(rolesFor(await loadSettings(), templateId)).filter(([k]) => known.includes(k)));
-  const runId = await manager.create(todo.repo, todo.text, templateId, roles);
+  const roles = Object.fromEntries(Object.entries({ ...rolesFor(await loadSettings(), templateId), ...opts?.roles }).filter(([k]) => known.includes(k)));
+  const runId = await manager.create(todo.repo, todo.text, templateId, roles, { params: opts?.params, budgetUsd: opts?.budgetUsd });
   await updateTodo(id, { runId });
   return runId;
 });

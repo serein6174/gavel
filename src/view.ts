@@ -97,7 +97,7 @@ export interface GavelApi {
   addTodo(t: { text: string; repo: string; templateId?: string }): Promise<void>;
   removeTodo(id: string): Promise<void>;
   // 用待办的内容新建一次运行，返回运行编号
-  runTodo(id: string, templateId: string): Promise<string>;
+  runTodo(id: string, templateId: string, opts?: { roles?: Record<string, string>; params?: Record<string, string>; budgetUsd?: number }): Promise<string>;
   answer(id: string, a: Answer): Promise<void>;
   chat(id: string, text: string | null): Promise<void>;
   pickRepo(): Promise<string | null>;
