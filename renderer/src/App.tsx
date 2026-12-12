@@ -5,8 +5,9 @@ import { NewRun } from './components/NewRun.tsx';
 import { RunPage } from './components/RunPage.tsx';
 import { SettingsPage } from './components/SettingsPage.tsx';
 import { Sidebar } from './components/Sidebar.tsx';
+import { TemplatesPage } from './components/TemplatesPage.tsx';
 
-export type Page = { kind: 'run'; id: string } | { kind: 'new' } | { kind: 'settings' };
+export type Page = { kind: 'run'; id: string } | { kind: 'new' } | { kind: 'templates' } | { kind: 'settings' };
 
 export function App() {
   const [runs, setRuns] = useState<Record<string, RunView>>({});
@@ -30,6 +31,7 @@ export function App() {
         <div className="drag h-9 shrink-0" />
         <div className="min-h-0 flex-1 overflow-hidden">
           {page.kind === 'new' && <NewRun onCreated={(id) => setPage({ kind: 'run', id })} />}
+          {page.kind === 'templates' && <TemplatesPage />}
           {page.kind === 'settings' && <SettingsPage />}
           {current && <RunPage key={current.id} run={current} />}
         </div>

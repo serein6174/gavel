@@ -10,6 +10,7 @@ import { applySettings, loadSettings, rememberRoles, rolesFor, saveSettings, typ
 import { setLegacyConverter } from '../src/state.ts';
 import { HOME } from '../src/store.ts';
 import { listTemplates, loadTemplate, templateDir } from '../src/template/load.ts';
+import { checkTemplateText, copyTemplate, deleteTemplate, readTemplateText, saveTemplate } from '../src/template/manage.ts';
 import { checkBindings, resolveRoles } from '../src/template/validate.ts';
 import type { RunView, TemplateView } from '../src/view.ts';
 import { checkEnv, loadLoginEnv } from './env.ts';
@@ -59,6 +60,11 @@ ipcMain.handle('templates:list', async (): Promise<TemplateView[]> => {
     return { id: t.id, name: t.name, description: t.description, builtin: t.builtin, error: t.error, params: t.params, budgetUsd: t.budgetUsd, roles: t.roles.map((r) => ({ ...r, default: mine[r.name] ?? r.default })) };
   });
 });
+ipcMain.handle('templates:read', (_e, id: string) => readTemplateText(id));
+ipcMain.handle('templates:checkText', (_e, id: string | null, text: string) => checkTemplateText(id, text, codePack));
+ipcMain.handle('templates:save', (_e, id: string, text: string) => saveTemplate(id, text, codePack));
+ipcMain.handle('templates:copy', (_e, fromId: string, newId: string) => copyTemplate(fromId, newId));
+ipcMain.handle('templates:delete', (_e, id: string) => deleteTemplate(id));
 ipcMain.handle('templates:check', async (_e, templateId: string, roles: Record<string, string>) => {
   const dir = templateDir(templateId);
   if (!dir) return { errors: [`没有名为 ${templateId} 的模板`], warnings: [] };

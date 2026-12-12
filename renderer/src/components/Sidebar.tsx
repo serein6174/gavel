@@ -51,6 +51,9 @@ export function Sidebar({ runs, page, onPage }: { runs: RunView[]; page: Page; o
         })}
       </div>
       <div className="border-t border-line p-2">
+        <button className={`${item} ${page.kind === 'templates' ? 'bg-panel2 text-accent' : 'text-mute hover:bg-panel2'}`} onClick={() => onPage({ kind: 'templates' })}>
+          ▤ 流程模板
+        </button>
         <button className={`${item} ${page.kind === 'settings' ? 'bg-panel2 text-accent' : 'text-mute hover:bg-panel2'}`} onClick={() => onPage({ kind: 'settings' })}>
           ⚙ 设置
         </button>

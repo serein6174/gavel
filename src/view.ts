@@ -3,6 +3,7 @@ import type { CliKind } from './agents.ts';
 import type { Answer, Artifact, CardStage, DecisionCard, NoticeLevel, ProgressEvent } from './desk.ts';
 import type { StageView } from './engine/status.ts';
 import type { Settings } from './settings.ts';
+import type { CheckResult } from './template/manage.ts';
 
 export type { StageView } from './engine/status.ts';
 
@@ -57,6 +58,8 @@ export interface TemplateView {
   error?: string;
 }
 
+export type { CheckResult, OutlineNode } from './template/manage.ts';
+
 export interface EnvCheck {
   agent: CliKind;
   path: string;
@@ -68,6 +71,12 @@ export interface EnvCheck {
 export interface GavelApi {
   listRuns(): Promise<RunView[]>;
   listTemplates(): Promise<TemplateView[]>;
+  // 模板的查看和编辑。自带的模板只读，要改先复制一份
+  readTemplate(id: string): Promise<string>;
+  checkTemplate(id: string | null, text: string): Promise<CheckResult>;
+  saveTemplate(id: string, text: string): Promise<void>;
+  copyTemplate(fromId: string, newId: string): Promise<void>;
+  deleteTemplate(id: string): Promise<void>;
   // 检查角色选的模型是否满足模板的约束：errors 不能开始，warnings 只是提醒
   checkRoles(templateId: string, roles: Record<string, string>): Promise<{ errors: string[]; warnings: string[] }>;
   newRun(repo: string, request: string, templateId: string, roles: Record<string, string>, opts?: { params?: Record<string, string>; budgetUsd?: number }): Promise<string>;
