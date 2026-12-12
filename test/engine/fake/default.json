@@ -1,0 +1,60 @@
+{
+  "responses": [
+    {
+      "when": "用户已确认方向",
+      "structured": {
+        "title": "加一个问候函数",
+        "goal": "在仓库里提供 greet(name)",
+        "background": "目前只有 README",
+        "decided": "函数名 greet，返回「你好，<名字>」",
+        "constraints": ["不引入依赖"],
+        "non_goals": ["国际化"],
+        "acceptance": [
+          { "id": "AC1", "text": "greet('甲') 返回「你好，甲」" },
+          { "id": "AC2", "text": "有一个测试覆盖 greet" }
+        ]
+      }
+    },
+    { "when": "你是需求共创伙伴", "text": "明白，我先看了仓库。你希望函数叫什么？" },
+    { "when": "独立出一份实施方案", "text": "# 方案（{{agent}}）\n\n1. **总体思路**：新增 greet.js\n\n- S1 写函数\n- S2 写测试\n" },
+    {
+      "when": "你是方案评审",
+      "structured": {
+        "scores": [
+          { "criterion": "需求覆盖", "jia": 8, "yi": 7, "note": "甲更完整" },
+          { "criterion": "正确性", "jia": 7, "yi": 8, "note": "乙核对了现状" }
+        ],
+        "recommendation": "合并",
+        "rationale": "两份互补。",
+        "final_plan": "# 定稿方案\n\n- S1 写函数【甲】\n- S2 写测试【乙】\n"
+      }
+    },
+    { "when": "请逐条修复", "text": "已修复，第 {{n}} 次调用。", "writes": { "greet.js": "export const greet = (n) => `你好，${n}`; // 修订 {{n}}\n" } },
+    { "when": "你是主笔工程师", "text": "S1、S2 已完成，测试通过。", "writes": { "greet.js": "export const greet = (n) => '你好，' + n;\n" } },
+    {
+      "when": "你是复核工程师",
+      "times": 1,
+      "structured": {
+        "verdict": "fail",
+        "summary": "AC2 没有满足。",
+        "items": [
+          { "id": "AC1", "title": "返回问候语", "status": "pass", "evidence": "greet.js:1" },
+          { "id": "AC2", "title": "有测试", "status": "fail", "evidence": "仓库里没有测试文件" }
+        ],
+        "issues": ["补一个覆盖 greet 的测试", "README 里加用法说明"]
+      }
+    },
+    {
+      "when": "你是复核工程师",
+      "structured": {
+        "verdict": "pass",
+        "summary": "全部满足。",
+        "items": [
+          { "id": "AC1", "title": "返回问候语", "status": "pass", "evidence": "greet.js:1" },
+          { "id": "AC2", "title": "有测试", "status": "pass", "evidence": "node --test 通过" }
+        ],
+        "issues": []
+      }
+    }
+  ]
+}

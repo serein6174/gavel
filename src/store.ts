@@ -68,5 +68,9 @@ export async function listRuns(): Promise<RunState[]> {
 export function newRunId(): string {
   const d = new Date();
   const p = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+  const base = `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+  // 同一秒内新建多次运行时加序号，避免共用一个运行目录
+  let id = base;
+  for (let n = 2; existsSync(runDir(id)); n++) id = `${base}-${n}`;
+  return id;
 }

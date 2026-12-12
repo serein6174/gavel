@@ -1,0 +1,563 @@
+{
+  "cards": [
+    {
+      "stage": "brief",
+      "title": "拍板：方向简报",
+      "actions": [
+        "通过，进入规划",
+        "直接编辑简报",
+        "回去继续聊，再重新生成"
+      ],
+      "artifacts": [
+        {
+          "kind": "markdown",
+          "label": "方向简报"
+        }
+      ]
+    },
+    {
+      "stage": "brief",
+      "title": "拍板：方向简报",
+      "actions": [
+        "通过，进入规划",
+        "直接编辑简报",
+        "回去继续聊，再重新生成"
+      ],
+      "artifacts": [
+        {
+          "kind": "markdown",
+          "label": "方向简报"
+        }
+      ]
+    },
+    {
+      "stage": "plan",
+      "title": "拍板：两份方案",
+      "actions": [
+        "都送去评审",
+        "否掉 A，只留 B",
+        "否掉 B，只留 A",
+        "附意见，两份都重出",
+        "回退到前面某一步"
+      ],
+      "artifacts": [
+        {
+          "kind": "markdown",
+          "label": "方案 A（claude）"
+        },
+        {
+          "kind": "markdown",
+          "label": "方案 B（codex）"
+        }
+      ],
+      "layout": "compare",
+      "backTo": [
+        "brief"
+      ]
+    },
+    {
+      "stage": "plan",
+      "title": "拍板：两份方案",
+      "actions": [
+        "都送去评审",
+        "否掉 A，只留 B",
+        "否掉 B，只留 A",
+        "附意见，两份都重出",
+        "回退到前面某一步"
+      ],
+      "artifacts": [
+        {
+          "kind": "markdown",
+          "label": "方案 A（claude）"
+        },
+        {
+          "kind": "markdown",
+          "label": "方案 B（codex）"
+        }
+      ],
+      "layout": "compare",
+      "backTo": [
+        "brief"
+      ]
+    },
+    {
+      "stage": "review",
+      "title": "拍板：定稿方案",
+      "actions": [
+        "通过定稿，交给主笔",
+        "编辑定稿方案",
+        "回退到前面某一步"
+      ],
+      "artifacts": [
+        {
+          "kind": "markdown",
+          "label": "评审结果"
+        },
+        {
+          "kind": "markdown",
+          "label": "定稿方案"
+        }
+      ],
+      "backTo": [
+        "brief",
+        "plan"
+      ]
+    },
+    {
+      "stage": "plan",
+      "title": "拍板：两份方案",
+      "actions": [
+        "都送去评审",
+        "否掉 A，只留 B",
+        "否掉 B，只留 A",
+        "附意见，两份都重出",
+        "回退到前面某一步"
+      ],
+      "artifacts": [
+        {
+          "kind": "markdown",
+          "label": "方案 A（claude）"
+        },
+        {
+          "kind": "markdown",
+          "label": "方案 B（codex）"
+        }
+      ],
+      "layout": "compare",
+      "backTo": [
+        "brief"
+      ]
+    },
+    {
+      "stage": "review",
+      "title": "拍板：定稿方案",
+      "actions": [
+        "通过定稿，交给主笔",
+        "编辑定稿方案",
+        "推翻评审：直接用方案 A 原文",
+        "推翻评审：直接用方案 B 原文",
+        "附意见，重新评审",
+        "回退到前面某一步"
+      ],
+      "artifacts": [
+        {
+          "kind": "review",
+          "label": "评审结果"
+        },
+        {
+          "kind": "markdown",
+          "label": "定稿方案"
+        }
+      ],
+      "backTo": [
+        "brief",
+        "plan"
+      ]
+    },
+    {
+      "stage": "review",
+      "title": "拍板：定稿方案",
+      "actions": [
+        "通过定稿，交给主笔",
+        "编辑定稿方案",
+        "推翻评审：直接用方案 A 原文",
+        "推翻评审：直接用方案 B 原文",
+        "附意见，重新评审",
+        "回退到前面某一步"
+      ],
+      "artifacts": [
+        {
+          "kind": "review",
+          "label": "评审结果"
+        },
+        {
+          "kind": "markdown",
+          "label": "定稿方案"
+        }
+      ],
+      "backTo": [
+        "brief",
+        "plan"
+      ]
+    },
+    {
+      "stage": "review",
+      "title": "拍板：定稿方案",
+      "actions": [
+        "通过定稿，交给主笔",
+        "编辑定稿方案",
+        "推翻评审：直接用方案 A 原文",
+        "推翻评审：直接用方案 B 原文",
+        "附意见，重新评审",
+        "回退到前面某一步"
+      ],
+      "artifacts": [
+        {
+          "kind": "review",
+          "label": "评审结果"
+        },
+        {
+          "kind": "markdown",
+          "label": "定稿方案"
+        }
+      ],
+      "backTo": [
+        "brief",
+        "plan"
+      ]
+    },
+    {
+      "stage": "exec",
+      "title": "拍板：主笔产出",
+      "actions": [
+        "交给复核",
+        "附意见，在当前基础上继续改",
+        "推倒重来（回到基线重新实现）",
+        "回退到前面某一步"
+      ],
+      "artifacts": [
+        {
+          "kind": "diff",
+          "label": "完整改动"
+        },
+        {
+          "kind": "markdown",
+          "label": "执行日志"
+        }
+      ],
+      "backTo": [
+        "brief",
+        "plan",
+        "review"
+      ]
+    },
+    {
+      "stage": "exec",
+      "title": "拍板：主笔产出",
+      "actions": [
+        "交给复核",
+        "附意见，在当前基础上继续改",
+        "推倒重来（回到基线重新实现）",
+        "回退到前面某一步"
+      ],
+      "artifacts": [
+        {
+          "kind": "diff",
+          "label": "完整改动"
+        },
+        {
+          "kind": "markdown",
+          "label": "执行日志"
+        }
+      ],
+      "backTo": [
+        "brief",
+        "plan",
+        "review"
+      ]
+    },
+    {
+      "stage": "verify",
+      "title": "拍板：复核结论",
+      "actions": [
+        "仍然接受（忽略复核意见）",
+        "带问题打回主笔修复",
+        "回退到前面某一步"
+      ],
+      "artifacts": [
+        {
+          "kind": "verify",
+          "label": "复核报告"
+        }
+      ],
+      "backTo": [
+        "brief",
+        "plan",
+        "review",
+        "exec"
+      ],
+      "issues": [
+        "补一个覆盖 greet 的测试",
+        "README 里加用法说明"
+      ]
+    },
+    {
+      "stage": "exec",
+      "title": "拍板：主笔产出",
+      "actions": [
+        "交给复核",
+        "附意见，在当前基础上继续改",
+        "推倒重来（回到基线重新实现）",
+        "回退到前面某一步"
+      ],
+      "artifacts": [
+        {
+          "kind": "diff",
+          "label": "完整改动"
+        },
+        {
+          "kind": "markdown",
+          "label": "执行日志"
+        }
+      ],
+      "backTo": [
+        "brief",
+        "plan",
+        "review"
+      ]
+    },
+    {
+      "stage": "verify",
+      "title": "拍板：复核结论",
+      "actions": [
+        "接受",
+        "带问题打回主笔修复",
+        "回退到前面某一步"
+      ],
+      "artifacts": [
+        {
+          "kind": "verify",
+          "label": "复核报告"
+        }
+      ],
+      "backTo": [
+        "brief",
+        "plan",
+        "review",
+        "exec"
+      ],
+      "issues": []
+    },
+    {
+      "stage": "done",
+      "title": "合并到仓库当前分支 main？",
+      "actions": [
+        "合并（git merge --no-ff gavel/<RUN>）",
+        "先不合并，我自己处理"
+      ],
+      "artifacts": [
+        {
+          "kind": "diff",
+          "label": "最终改动"
+        }
+      ]
+    }
+  ],
+  "calls": [
+    {
+      "agent": "claude",
+      "access": "read",
+      "cwd": "<REPO>",
+      "system": "你是需求共创伙伴。用户要在当前代码仓库里做一件事，你的任务是和用户一起发散、收敛、定方向。\n- 先读相关代码了解现状，再提问或给建议；一次只问最关键的 1~3 个问题。\n- 主动指出隐含的约束、风险和可选方向，但最终方向由用户定。\n- 这个阶段不写代码、不出详细实施方案。\n\n关于这个流程（照此回答用户，不要让用户手动保存任何东西）：\n- 你在这个阶段只有读取权限，这是流程设计，不是权限故障，不要建议用户重启或改权限。\n- 用户确认方向后（输入 /定 或点「定方向」），系统会让你把整段讨论整理成方向简报并自动保存，已定稿的内容会完整写进简报。\n- 之后由两个模型分别出方案、评审合并，再由主笔在独立工作区里写代码和文件。需要落成文件的内容（比如设计文档），写进验收标准即可，主笔会负责。",
+      "prompt": "加一个问候函数",
+      "resume": null,
+      "hasSchema": false
+    },
+    {
+      "agent": "claude",
+      "access": "none",
+      "cwd": "<REPO>",
+      "system": "",
+      "prompt": "用户已确认方向。请把我们的讨论整理成一份方向简报，作为后续规划的唯一输入——后面的模型看不到这段对话。\n- 讨论中已经定下来的具体内容（设计细节、规则、数值、文案、命名、取舍结论等）完整写进 decided，不要压缩成一句概括。\n- 验收标准要具体、可检查，每条编号 AC1、AC2……",
+      "resume": "fake-1",
+      "hasSchema": true
+    },
+    {
+      "agent": "claude",
+      "access": "read",
+      "cwd": "<REPO>",
+      "system": "你是资深工程师，负责独立出一份实施方案。只读代码，不修改任何文件。",
+      "prompt": "下面是已定稿的方向简报。请先阅读相关代码，再写一份实施方案。\n\n# 改过的简报\n\n## 验收标准\n- **AC1** 手写的验收标准\n\n\n方案要求（Markdown，作为你的最终回复完整输出，不要省略）：\n1. **总体思路**：一段话\n2. **改动清单**：要改或新增哪些文件，各自改什么\n3. **实施步骤**：编号 S1、S2……，每步可独立验证\n4. **测试计划**：要跑哪些命令、加哪些测试\n5. **验收映射**：简报里每条 AC 由哪些步骤满足、怎么验证\n6. **风险与取舍**\n",
+      "resume": null,
+      "hasSchema": false
+    },
+    {
+      "agent": "codex",
+      "access": "read",
+      "cwd": "<REPO>",
+      "system": "你是资深工程师，负责独立出一份实施方案。只读代码，不修改任何文件。",
+      "prompt": "下面是已定稿的方向简报。请先阅读相关代码，再写一份实施方案。\n\n# 改过的简报\n\n## 验收标准\n- **AC1** 手写的验收标准\n\n\n方案要求（Markdown，作为你的最终回复完整输出，不要省略）：\n1. **总体思路**：一段话\n2. **改动清单**：要改或新增哪些文件，各自改什么\n3. **实施步骤**：编号 S1、S2……，每步可独立验证\n4. **测试计划**：要跑哪些命令、加哪些测试\n5. **验收映射**：简报里每条 AC 由哪些步骤满足、怎么验证\n6. **风险与取舍**\n",
+      "resume": null,
+      "hasSchema": false
+    },
+    {
+      "agent": "claude",
+      "access": "read",
+      "cwd": "<REPO>",
+      "system": "你是资深工程师，负责独立出一份实施方案。只读代码，不修改任何文件。",
+      "prompt": "下面是已定稿的方向简报。请先阅读相关代码，再写一份实施方案。\n\n# 改过的简报\n\n## 验收标准\n- **AC1** 手写的验收标准\n\n\n方案要求（Markdown，作为你的最终回复完整输出，不要省略）：\n1. **总体思路**：一段话\n2. **改动清单**：要改或新增哪些文件，各自改什么\n3. **实施步骤**：编号 S1、S2……，每步可独立验证\n4. **测试计划**：要跑哪些命令、加哪些测试\n5. **验收映射**：简报里每条 AC 由哪些步骤满足、怎么验证\n6. **风险与取舍**\n\n用户对上一版方案的意见（必须回应）：\n更细一点\n",
+      "resume": null,
+      "hasSchema": false
+    },
+    {
+      "agent": "codex",
+      "access": "read",
+      "cwd": "<REPO>",
+      "system": "你是资深工程师，负责独立出一份实施方案。只读代码，不修改任何文件。",
+      "prompt": "下面是已定稿的方向简报。请先阅读相关代码，再写一份实施方案。\n\n# 改过的简报\n\n## 验收标准\n- **AC1** 手写的验收标准\n\n\n方案要求（Markdown，作为你的最终回复完整输出，不要省略）：\n1. **总体思路**：一段话\n2. **改动清单**：要改或新增哪些文件，各自改什么\n3. **实施步骤**：编号 S1、S2……，每步可独立验证\n4. **测试计划**：要跑哪些命令、加哪些测试\n5. **验收映射**：简报里每条 AC 由哪些步骤满足、怎么验证\n6. **风险与取舍**\n\n用户对上一版方案的意见（必须回应）：\n更细一点\n",
+      "resume": null,
+      "hasSchema": false
+    },
+    {
+      "agent": "claude",
+      "access": "read",
+      "cwd": "<REPO>",
+      "system": "你是资深工程师，负责独立出一份实施方案。只读代码，不修改任何文件。",
+      "prompt": "下面是已定稿的方向简报。请先阅读相关代码，再写一份实施方案。\n\n# 改过的简报\n\n## 验收标准\n- **AC1** 手写的验收标准\n\n\n方案要求（Markdown，作为你的最终回复完整输出，不要省略）：\n1. **总体思路**：一段话\n2. **改动清单**：要改或新增哪些文件，各自改什么\n3. **实施步骤**：编号 S1、S2……，每步可独立验证\n4. **测试计划**：要跑哪些命令、加哪些测试\n5. **验收映射**：简报里每条 AC 由哪些步骤满足、怎么验证\n6. **风险与取舍**\n",
+      "resume": null,
+      "hasSchema": false
+    },
+    {
+      "agent": "codex",
+      "access": "read",
+      "cwd": "<REPO>",
+      "system": "你是资深工程师，负责独立出一份实施方案。只读代码，不修改任何文件。",
+      "prompt": "下面是已定稿的方向简报。请先阅读相关代码，再写一份实施方案。\n\n# 改过的简报\n\n## 验收标准\n- **AC1** 手写的验收标准\n\n\n方案要求（Markdown，作为你的最终回复完整输出，不要省略）：\n1. **总体思路**：一段话\n2. **改动清单**：要改或新增哪些文件，各自改什么\n3. **实施步骤**：编号 S1、S2……，每步可独立验证\n4. **测试计划**：要跑哪些命令、加哪些测试\n5. **验收映射**：简报里每条 AC 由哪些步骤满足、怎么验证\n6. **风险与取舍**\n",
+      "resume": null,
+      "hasSchema": false
+    },
+    {
+      "agent": "claude",
+      "access": "read",
+      "cwd": "<REPO>",
+      "system": "你是方案评审。两份方案出自不同作者，你不知道作者是谁，也不应猜测。按事实和代码现状评价，不偏向先出现的那份。可以读代码核实方案里的说法。",
+      "prompt": "## 方向简报\n# 改过的简报\n\n## 验收标准\n- **AC1** 手写的验收标准\n\n\n## 方案甲\n# 方案（claude）\n\n1. **总体思路**：新增 greet.js\n\n- S1 写函数\n- S2 写测试\n\n\n## 方案乙\n# 方案（codex）\n\n1. **总体思路**：新增 greet.js\n\n- S1 写函数\n- S2 写测试\n\n\n请完成：\n1. 按维度打分（1~10）：需求覆盖、正确性（是否符合代码现状）、改动范围是否克制、可验证性、风险控制。\n2. 给出推荐（甲 / 乙 / 合并）和理由。\n3. 输出一份**定稿方案**（Markdown）：取两份之长，保持原方案的结构（改动清单、S1… 步骤、测试计划、验收映射、风险），每个步骤末尾标注来源【甲】【乙】或【新增】。\n",
+      "resume": null,
+      "hasSchema": true
+    },
+    {
+      "agent": "claude",
+      "access": "read",
+      "cwd": "<REPO>",
+      "system": "你是方案评审。两份方案出自不同作者，你不知道作者是谁，也不应猜测。按事实和代码现状评价，不偏向先出现的那份。可以读代码核实方案里的说法。",
+      "prompt": "## 方向简报\n# 改过的简报\n\n## 验收标准\n- **AC1** 手写的验收标准\n\n\n## 方案甲\n# 方案（claude）\n\n1. **总体思路**：新增 greet.js\n\n- S1 写函数\n- S2 写测试\n\n\n## 方案乙\n# 方案（codex）\n\n1. **总体思路**：新增 greet.js\n\n- S1 写函数\n- S2 写测试\n\n\n请完成：\n1. 按维度打分（1~10）：需求覆盖、正确性（是否符合代码现状）、改动范围是否克制、可验证性、风险控制。\n2. 给出推荐（甲 / 乙 / 合并）和理由。\n3. 输出一份**定稿方案**（Markdown）：取两份之长，保持原方案的结构（改动清单、S1… 步骤、测试计划、验收映射、风险），每个步骤末尾标注来源【甲】【乙】或【新增】。\n\n用户对上一次评审的意见（必须回应）：\n重评\n",
+      "resume": null,
+      "hasSchema": true
+    },
+    {
+      "agent": "claude",
+      "access": "write",
+      "cwd": "<WORKTREE>",
+      "system": "你是主笔工程师，在一个独立的 git 工作区里按定稿方案实现。\n- 严格按方案步骤执行；确需偏离时可以偏离，但必须在最终汇报里说明原因。\n- 每完成一步就跑相关测试或检查。\n- 不要 git commit，不要切换分支，提交由外部流程负责。",
+      "prompt": "## 方向简报\n# 改过的简报\n\n## 验收标准\n- **AC1** 手写的验收标准\n\n\n## 定稿方案\n# 定稿方案\n\n- S1 写函数【甲】\n- S2 写测试【乙】\n\n\n请开始实施。完成后用 Markdown 作为最终回复写执行日志：\n1. 每个步骤（S1…）的完成情况\n2. 与方案的偏离及原因\n3. 跑过的测试命令和结果\n4. 遗留问题",
+      "resume": null,
+      "hasSchema": false
+    },
+    {
+      "agent": "claude",
+      "access": "write",
+      "cwd": "<WORKTREE>",
+      "system": "你是主笔工程师，在一个独立的 git 工作区里按定稿方案实现。\n- 严格按方案步骤执行；确需偏离时可以偏离，但必须在最终汇报里说明原因。\n- 每完成一步就跑相关测试或检查。\n- 不要 git commit，不要切换分支，提交由外部流程负责。",
+      "prompt": "复核发现了以下问题，请逐条修复，修完重新跑测试，最后同样用 Markdown 汇报每条问题的处理情况：\n\n补测试",
+      "resume": "fake-11",
+      "hasSchema": false
+    },
+    {
+      "agent": "codex",
+      "access": "write",
+      "cwd": "<WORKTREE>",
+      "system": "你是复核工程师。代码由别人写，你负责逐项审查并向用户汇报。\n- 可以读代码、看 git diff、跑测试和检查命令，但不要修改任何文件。\n- 每个结论都要给出证据：文件和行号、命令输出或测试结果。\n- 不确定就标为 issue，不要放水。",
+      "prompt": "## 方向简报\n# 改过的简报\n\n## 验收标准\n- **AC1** 手写的验收标准\n\n\n## 定稿方案\n# 定稿方案\n\n- S1 写函数【甲】\n- S2 写测试【乙】\n\n\n## 主笔的执行日志\n\n\n# 第 1 轮\n\nS1、S2 已完成，测试通过。\n\n\n# 第 2 轮（修复复核问题）\n\n已修复，第 12 次调用。\n\n\n本次改动 = `git diff <SHA> HEAD`。请逐项复核：\n- 简报里的每条验收标准（AC1…）\n- 定稿方案的每个步骤（S1…）\n- 额外发现的问题（回归、安全、明显缺陷），id 用 X1、X2…\n\nstatus：pass 已满足；issue 有瑕疵但不阻塞；fail 未满足或有缺陷。\n有任何 fail 时 verdict 必须为 fail。issues 里写给主笔的可执行修复要求。",
+      "resume": null,
+      "hasSchema": true
+    },
+    {
+      "agent": "claude",
+      "access": "write",
+      "cwd": "<WORKTREE>",
+      "system": "你是主笔工程师，在一个独立的 git 工作区里按定稿方案实现。\n- 严格按方案步骤执行；确需偏离时可以偏离，但必须在最终汇报里说明原因。\n- 每完成一步就跑相关测试或检查。\n- 不要 git commit，不要切换分支，提交由外部流程负责。",
+      "prompt": "复核发现了以下问题，请逐条修复，修完重新跑测试，最后同样用 Markdown 汇报每条问题的处理情况：\n\n1. 补一个覆盖 greet 的测试\n补充：尽快",
+      "resume": "fake-11",
+      "hasSchema": false
+    },
+    {
+      "agent": "codex",
+      "access": "write",
+      "cwd": "<WORKTREE>",
+      "system": "你是复核工程师。代码由别人写，你负责逐项审查并向用户汇报。\n- 可以读代码、看 git diff、跑测试和检查命令，但不要修改任何文件。\n- 每个结论都要给出证据：文件和行号、命令输出或测试结果。\n- 不确定就标为 issue，不要放水。",
+      "prompt": "## 方向简报\n# 改过的简报\n\n## 验收标准\n- **AC1** 手写的验收标准\n\n\n## 定稿方案\n# 定稿方案\n\n- S1 写函数【甲】\n- S2 写测试【乙】\n\n\n## 主笔的执行日志\n\n\n# 第 1 轮\n\nS1、S2 已完成，测试通过。\n\n\n# 第 2 轮（修复复核问题）\n\n已修复，第 12 次调用。\n\n\n# 第 3 轮（修复复核问题）\n\n已修复，第 14 次调用。\n\n\n本次改动 = `git diff <SHA> HEAD`。请逐项复核：\n- 简报里的每条验收标准（AC1…）\n- 定稿方案的每个步骤（S1…）\n- 额外发现的问题（回归、安全、明显缺陷），id 用 X1、X2…\n\nstatus：pass 已满足；issue 有瑕疵但不阻塞；fail 未满足或有缺陷。\n有任何 fail 时 verdict 必须为 fail。issues 里写给主笔的可执行修复要求。",
+      "resume": null,
+      "hasSchema": true
+    }
+  ],
+  "decisions": [
+    [
+      "brief",
+      "edit"
+    ],
+    [
+      "brief",
+      "approve"
+    ],
+    [
+      "plan",
+      "redo"
+    ],
+    [
+      "plan",
+      "reject-A"
+    ],
+    [
+      "review",
+      "back"
+    ],
+    [
+      "plan",
+      "approve"
+    ],
+    [
+      "review",
+      "override-A"
+    ],
+    [
+      "review",
+      "redo"
+    ],
+    [
+      "review",
+      "approve"
+    ],
+    [
+      "exec",
+      "revise"
+    ],
+    [
+      "exec",
+      "approve"
+    ],
+    [
+      "verify",
+      "send-back"
+    ],
+    [
+      "exec",
+      "approve"
+    ],
+    [
+      "verify",
+      "accept"
+    ],
+    [
+      "verify",
+      "finish"
+    ]
+  ],
+  "notices": [
+    {
+      "level": "warn",
+      "text": "定稿已替换为方案 A 原文"
+    },
+    {
+      "level": "info",
+      "text": "工作区：<WORKTREE>（分支 gavel/<RUN>）"
+    },
+    {
+      "level": "info",
+      "text": "工作区：<WORKTREE>（分支 gavel/<RUN>）"
+    },
+    {
+      "level": "info",
+      "text": "工作区：<WORKTREE>（分支 gavel/<RUN>）"
+    }
+  ]
+}

@@ -4,6 +4,7 @@ import { createWriteStream } from 'node:fs';
 import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { callFake } from './fake-agent.ts';
 
 export type AgentKind = 'claude' | 'codex';
 // none：不给工具；read：只读仓库；write：可读写、可执行命令（只在独立工作区里用）
@@ -40,6 +41,7 @@ export function killAll() {
 }
 
 export function callAgent(c: AgentCall): Promise<AgentResult> {
+  if (process.env.GAVEL_FAKE_AGENTS) return callFake(c);
   return c.agent === 'claude' ? callClaude(c) : callCodex(c);
 }
 

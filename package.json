@@ -15,7 +15,7 @@
     "build": "electron-vite build",
     "start": "electron-vite preview",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.web.json",
-    "test": "node --test test/"
+    "test": "node --test test/engine/*.test.ts"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",
