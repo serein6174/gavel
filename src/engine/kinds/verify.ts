@@ -15,7 +15,15 @@ export const verify: KindHandler = {
     const dir = attemptDir(run.id, stage.id, a.n);
     const canRun = stage.access === 'read+run';
     const head = await alignWorkspace(ctx, stage);
-    const vars = { ...(await inputVars(ctx, stage)), base: ws.ref.baseSha };
+    // 改过的文本文件原文，写文档时直接给复核看成稿
+    const texts: string[] = [];
+    let size = 0;
+    for (const f of ctx.pack.preview ? (await ws.changedFiles()).filter(ctx.pack.preview) : []) {
+      const body = await read(join(ws.workPath(), f));
+      if ((size += body.length) > 200_000) { texts.push(`## ${f}\n（太长，没有放进来，请直接读文件）`); continue; }
+      texts.push(`## ${f}\n${body}`);
+    }
+    const vars = { ...(await inputVars(ctx, stage)), base: ws.ref.baseSha, files: texts.join('\n\n') || '（没有改动任何文档）' };
     const r = await agent(ctx, stage, a, `verify-${a.n}`, stage.role!, {
       // 要能跑测试就得给写权限；跑完把它留下的任何痕迹清掉
       access: canRun ? 'write' : 'read',

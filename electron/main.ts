@@ -1,4 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
+import { existsSync, statSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import { killAll } from '../src/agents.ts';
@@ -59,7 +60,7 @@ ipcMain.handle('templates:list', async (): Promise<TemplateView[]> => {
   const settings = await loadSettings();
   return (await listTemplates(codePack)).map((t) => {
     const mine = rolesFor(settings, t.id);
-    return { id: t.id, name: t.name, description: t.description, builtin: t.builtin, error: t.error, params: t.params, budgetUsd: t.budgetUsd, roles: t.roles.map((r) => ({ ...r, default: mine[r.name] ?? r.default })) };
+    return { id: t.id, name: t.name, description: t.description, builtin: t.builtin, error: t.error, domainLabel: t.domainLabel, workspace: t.workspace, params: t.params, budgetUsd: t.budgetUsd, roles: t.roles.map((r) => ({ ...r, default: mine[r.name] ?? r.default })) };
   });
 });
 ipcMain.handle('templates:read', (_e, id: string) => readTemplateText(id));
@@ -92,8 +93,10 @@ ipcMain.handle('todos:list', async (): Promise<TodoView[]> => {
   }).reverse();
 });
 ipcMain.handle('todos:add', async (_e, t: { text: string; repo: string; templateId?: string }) => {
-  const repo = await repoRoot(resolve(t.repo)).catch(() => { throw new Error(`不是 git 仓库：${t.repo}`); });
-  await addTodo({ ...t, repo });
+  // 写代码的待办在仓库里做，写文档的在文件夹里做，这里只要求是个存在的文件夹；仓库就取它的根目录
+  const dir = resolve(t.repo);
+  if (!existsSync(dir) || !statSync(dir).isDirectory()) throw new Error(`不是一个文件夹：${t.repo}`);
+  await addTodo({ ...t, repo: await repoRoot(dir).catch(() => dir) });
 });
 ipcMain.handle('todos:remove', (_e, id: string) => removeTodo(id));
 ipcMain.handle('todos:run', async (_e, id: string, templateId: string, opts?: { roles?: Record<string, string>; params?: Record<string, string>; budgetUsd?: number }) => {

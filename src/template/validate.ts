@@ -7,7 +7,7 @@ export type At = (string | number)[];
 export interface RawIssue { at: At; message: string }
 
 
-const TOP_KEYS = ['gavel', 'name', 'description', 'params', 'roles', 'constraints', 'limits', 'stages'];
+const TOP_KEYS = ['gavel', 'domain', 'name', 'description', 'params', 'roles', 'constraints', 'limits', 'stages'];
 const STAGE_KEYS = ['id', 'name', 'kind', 'role', 'roles', 'access', 'inputs', 'candidates', 'system', 'prompt', 'finalize', 'fix', 'output', 'mode', 'anonymize', 'blind', 'command', 'timeout_sec', 'action', 'requires', 'gate'];
 const LOOP_KEYS = ['loop', 'name', 'max', 'until', 'feedback', 'on_max', 'stages'];
 // 设计稿里有、但还没实现的字段：明确拒绝，不静默忽略
@@ -276,7 +276,8 @@ export function validate(doc: unknown, pack: Pack): RawIssue[] {
     }
     if ((kind === 'verify' || kind === 'run') && !inputs.some((r) => typeOf(r) === 'changeset')) err([...at, 'inputs'], `${kind} 的输入里要有一份改动集（execute 的产出）`);
     if (kind === 'deliver') {
-      if (n.action !== 'merge') err([...at, 'action'], 'deliver 的 action 目前只能写 merge');
+      const want = pack.workspace === 'folder' ? 'export' : 'merge';
+      if (n.action !== want) err([...at, 'action'], `${pack.label}的流程里，deliver 的 action 要写 ${want}`);
       if (inputs.length !== 1 || typeOf(inputs[0]) !== 'changeset') err([...at, 'inputs'], 'deliver 的输入必须是恰好一份改动集（execute 的产出）');
       if (n.requires !== undefined && !Array.isArray(n.requires)) err([...at, 'requires'], 'requires 应该是一个列表');
       (Array.isArray(n.requires) ? n.requires : []).forEach((r: unknown, k: number) => {

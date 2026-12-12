@@ -1,0 +1,52 @@
+gavel: 1
+domain: docs
+name: 改文档
+description: 跳过定方向和大纲：主笔直接按需求写或修改文件夹里的文档，换一个模型复核。适合一眼能说清的小稿子和修改。
+
+params:
+  request: { type: text, label: 需求 }
+
+roles:
+  author:   { default: claude, label: 主笔 }
+  reviewer: { default: codex, label: 复核 }
+
+constraints:
+  - { differ: [author, reviewer], by: model, level: prefer, message: 注意：复核与主笔是同一个模型 }
+
+stages:
+  - loop: fix
+    name: 写作与复核
+    max: 3
+    until: verify.passed
+    feedback: { from: [verify], to: write }
+    on_max: gate
+    stages:
+      - id: write
+        name: 主笔
+        kind: execute
+        role: author
+        access: write
+        inputs: [params.request]
+        system: builtin:write-system
+        prompt: builtin:write-from-request
+        fix: builtin:fix
+        output: { type: changeset }
+        gate: always
+
+      - id: verify
+        name: 复核
+        kind: verify
+        role: reviewer
+        access: read
+        inputs: [params.request, write]
+        system: builtin:verify-system
+        prompt: builtin:verify-from-request
+        output: { type: findings }
+        gate: always
+
+  - id: export
+    name: 放回文件夹
+    kind: deliver
+    inputs: [write]
+    action: export
+    gate: always

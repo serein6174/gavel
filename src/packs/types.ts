@@ -16,6 +16,12 @@ export interface ArtifactType {
 
 export interface Pack {
   name: string;
+  // 给人看的名字
+  label: string;
+  // 在哪干活：git 仓库的工作区，还是一个文件夹的副本
+  workspace: 'git' | 'folder';
+  // 执行积木拍板时，除了差异之外还把哪些改过的文件原样摆出来看（写文档时直接看成稿比看差异舒服）
+  preview?: (file: string) => boolean;
   types: Record<string, ArtifactType>;
   // 内置提示词，模板里用 builtin:<名字> 引用
   prompts: Record<string, string>;

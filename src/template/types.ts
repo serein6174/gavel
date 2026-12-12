@@ -1,4 +1,5 @@
 // 流程模板的数据结构。模板描述有哪些积木、谁来做、怎么循环；不含任何本机设置。
+import type { Pack } from '../packs/types.ts';
 
 export type Kind = 'chat' | 'parallel' | 'judge' | 'execute' | 'verify' | 'run' | 'deliver';
 export const KINDS: Kind[] = ['chat', 'parallel', 'judge', 'execute', 'verify', 'run', 'deliver'];
@@ -38,7 +39,8 @@ export interface StageSpec {
   command?: string;
   timeout_sec?: number;
   // 仅 deliver
-  action?: 'merge';
+  // merge：合并分支（代码）；export：把成稿放回文件夹（文档）
+  action?: 'merge' | 'export';
   requires?: string[];
   gate: Gate;
 }
@@ -69,6 +71,9 @@ export interface Constraint {
 
 export interface Template {
   gavel: 1;
+  // 属于哪个领域（写代码、写文档……），决定用哪套产物类型、提示词和工作区
+  domain: string;
+  pack: Pack;
   // 模板目录名
   id: string;
   name: string;

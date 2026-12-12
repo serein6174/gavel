@@ -125,6 +125,8 @@ const prompts = Object.fromEntries(
 
 export const codePack: Pack = {
   name: 'code',
+  label: '写代码',
+  workspace: 'git',
   types: {
     text: { label: '需求', file: 'text.md', view: 'markdown' },
     brief: { label: '方向简报', short: '简报', file: 'brief.md', view: 'markdown', schema: briefSchema, render: renderBrief },

@@ -73,7 +73,8 @@ export const judge: KindHandler = {
       schema: ctx.pack.judge.schema(keys, names),
     });
     const scores = join(dir, ctx.pack.types.scores.file);
-    await writeFile(scores, JSON.stringify({ map, ...r.structured }, null, 2));
+    // label：候选叫什么（方案、大纲……），界面的评分表要用
+    await writeFile(scores, JSON.stringify({ map, label: type.label, ...r.structured }, null, 2));
     await writeFile(report, ctx.pack.judge.render(r.structured, keys, names, map));
     await writeFile(final, ctx.pack.judge.final(r.structured));
     return { outputs: { main: final, report, scores } };

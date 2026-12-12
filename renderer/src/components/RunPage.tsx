@@ -69,7 +69,9 @@ function Idle({ run }: { run: RunView }) {
   const text =
     run.status === 'running' ? '模型正在干活，右侧是实时进度。轮到你时这里会出现决策卡。'
     : run.status === 'paused' ? '这个运行已暂停，点右上角「继续」从当前阶段接着跑。'
-    : run.status === 'done' ? (run.merged ? '已完成并合并。' : `已完成。改动在分支 ${run.branch}。`)
+    : run.status === 'done' ? (run.workspaceKind === 'folder'
+      ? (run.merged ? '已完成，成稿已经放回文件夹。' : '已完成。成稿在工作副本里，点右上角「打开工作区」能看到。')
+      : (run.merged ? '已完成并合并。' : `已完成。改动在分支 ${run.branch}。`))
     : '';
   return <div className="flex h-full items-center justify-center p-8 text-sm text-mute">{text}</div>;
 }

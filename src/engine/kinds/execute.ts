@@ -35,7 +35,7 @@ export const execute: KindHandler = {
     });
     node.session = r.sessionId;
     const committed = await ws.commit(`gavel: ${stage.name}第 ${round} 轮`);
-    if (!committed) desk.notice(run, 'warn', '本轮没有产生代码改动');
+    if (!committed) desk.notice(run, 'warn', '本轮没有产生改动');
     a.meta = { changed: !!committed };
 
     const log = join(dir, 'exec-log.md');
@@ -48,11 +48,14 @@ export const execute: KindHandler = {
 
   async gate(ctx, stage) {
     const a = pending(ctx, stage);
+    const previews = ctx.pack.preview ? (await ctx.ws.changedFiles()).filter(ctx.pack.preview).slice(0, 4) : [];
     for (;;) {
       const ans = await ask(ctx, stage, {
         title: `拍板：${stage.name}产出`,
         summary: '改动统计：\n' + ((await ctx.ws.diffStat()) || '（无改动）'),
         artifacts: [
+          // 写文档时把成稿本身摆在最前面，比看差异舒服
+          ...previews.map((f) => ({ kind: 'markdown' as const, label: f, path: join(ctx.ws.workPath(), f) })),
           { kind: 'diff', label: '完整改动', path: outputFile(ctx.run, a, 'main') },
           { kind: 'markdown', label: '执行日志', path: outputFile(ctx.run, a, 'log') },
         ],

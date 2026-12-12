@@ -1,0 +1,93 @@
+gavel: 1
+domain: docs
+name: 写文档
+description: 写一份文档或方案：先聊清楚给谁看、讲什么 → 两个模型各出大纲 → 匿名评审合并 → 主笔写全文 → 换一个模型复核 → 放回文件夹。
+
+params:
+  request: { type: text, label: 需求 }
+
+roles:
+  ideator:    { default: claude, label: 共创 }
+  outliner_a: { default: claude, label: 大纲 A }
+  outliner_b: { default: codex, label: 大纲 B }
+  judge:      { default: claude, label: 评审 }
+  author:     { default: claude, label: 主笔 }
+  reviewer:   { default: codex, label: 复核 }
+
+constraints:
+  - { differ: [outliner_a, outliner_b], by: model, level: prefer, message: 两份大纲出自同一个模型，容易趋同。 }
+  - { differ: [author, reviewer], by: model, level: prefer, message: 注意：复核与主笔是同一个模型 }
+
+stages:
+  - id: brief
+    name: 定方向
+    kind: chat
+    role: ideator
+    access: read
+    inputs: [params.request]
+    system: builtin:brief-system
+    finalize: builtin:brief-finalize
+    output: { type: brief }
+    gate: always
+
+  - id: outline
+    name: 大纲
+    kind: parallel
+    roles: [outliner_a, outliner_b]
+    access: read
+    inputs: [brief]
+    system: builtin:outline-system
+    prompt: builtin:outline
+    output: { type: outline }
+    gate: always
+
+  - id: review
+    name: 评审
+    kind: judge
+    roles: [judge]
+    access: read
+    candidates: outline
+    inputs: [brief]
+    mode: merge
+    anonymize: true
+    system: builtin:judge-system
+    prompt: builtin:judge-merge
+    output: { type: outline }
+    gate: always
+
+  - loop: fix
+    name: 写作与复核
+    max: 3
+    until: verify.passed
+    feedback: { from: [verify], to: write }
+    on_max: gate
+    stages:
+      - id: write
+        name: 主笔
+        kind: execute
+        role: author
+        access: write
+        inputs: [brief, review]
+        system: builtin:write-system
+        prompt: builtin:write
+        fix: builtin:fix
+        output: { type: changeset }
+        gate: always
+
+      - id: verify
+        name: 复核
+        kind: verify
+        role: reviewer
+        access: read
+        inputs: [brief, review, write]
+        system: builtin:verify-system
+        prompt: builtin:verify
+        output: { type: findings }
+        gate: always
+
+  - id: export
+    name: 放回文件夹
+    kind: deliver
+    inputs: [write]
+    action: export
+    gate: always

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { existsSync, statSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
 import { killAll } from './agents.ts';
 import { createRun, drive } from './engine/driver.ts';
@@ -16,7 +17,7 @@ import { repoRoot } from './git.ts';
 import { askMultiline, c } from './ui.ts';
 
 const USAGE = `用法：
-  gavel run [选项] <仓库路径> [需求]   新建一次运行（需求不写则交互输入）
+  gavel run [选项] <仓库路径> [需求]   新建一次运行（需求不写则交互输入）；写文档的流程这里给文件夹路径
       --template <编号>               用哪个流程模板，默认 default
       --role <角色>=<模型>            指定某个角色用哪个模型，可以写多次
       --param <参数>=<值>             模板里除需求之外的参数，可以写多次
@@ -105,7 +106,10 @@ async function cmdTodo(sub: string | undefined, args: string[]) {
     const templateId = i >= 0 ? args.splice(i, 2)[1] : undefined;
     const [repoArg, ...text] = args;
     if (!repoArg || !text.length) throw new Error(USAGE);
-    const repo = await repoRoot(resolve(repoArg)).catch(() => { throw new Error(`不是 git 仓库：${repoArg}`); });
+    // 写代码的待办在仓库里做，写文档的在文件夹里做：只要求是个存在的文件夹，是仓库就取根目录
+    const dir = resolve(repoArg);
+    if (!existsSync(dir) || !statSync(dir).isDirectory()) throw new Error(`不是一个文件夹：${repoArg}`);
+    const repo = await repoRoot(dir).catch(() => dir);
     const t = await addTodo({ text: text.join(' '), repo, templateId });
     console.log(c.green(`已记下：${t.id}`));
   } else if (sub === 'list') {

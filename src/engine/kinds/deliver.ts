@@ -18,16 +18,17 @@ export const deliver: KindHandler = {
     const { run, ws, desk } = ctx;
     pending(ctx, stage);
     const target = await ws.targetLabel();
+    const card = await ws.deliverCard();
     const source = finalAttempt(run, stage.inputs[0])!;
-    // requires 里的复核都要是通过的，才给「合并」
+    // requires 里的检查都要是通过的，才给「交付」
     const ready = (stage.requires ?? []).every((r) => nodeOf(run, r.replace(/\.passed$/, '')).data.passed === true);
     const ans = await ask(ctx, stage, {
-      title: `合并到仓库当前分支 ${target}？`,
-      summary: `分支：${ws.ref.branch}\n工作区：${ws.workPath()}\n累计花费（仅 claude 有统计）：$${run.costUsd.toFixed(2)}`,
+      title: card.title,
+      summary: `${card.summary}\n累计花费（仅 claude 有统计）：$${run.costUsd.toFixed(2)}`,
       artifacts: [{ kind: 'diff', label: '最终改动', path: outputFile(run, source, 'main') }],
       actions: [
-        ...(ready ? [{ key: 'y', label: `合并（${ws.deliverHint()}）` }] : []),
-        { key: 'n', label: '先不合并，我自己处理' },
+        ...(ready ? [{ key: 'y', label: card.yes }] : []),
+        { key: 'n', label: card.no },
       ],
     }, false);
     if (ans.key !== 'y') { await decide(ctx, stage, 'finish'); return { type: 'stop' }; }
@@ -38,7 +39,7 @@ export const deliver: KindHandler = {
       return { type: 'pause' };
     }
     await decide(ctx, stage, 'merged', target);
-    desk.notice(run, 'ok', `已合并。${ws.cleanupHint()}`);
+    desk.notice(run, 'ok', card.done);
     return { type: 'stop' };
   },
 };

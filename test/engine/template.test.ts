@@ -14,6 +14,8 @@ import { checkBindings, loopsOf, order, resolveRoles } from '../../src/template/
 const names = (xs: string[]) => Object.fromEntries(xs.map((x) => [x, '']));
 const stubPack: Pack = {
   name: 'stub',
+  label: '桩',
+  workspace: 'git',
   types: Object.fromEntries(['text', 'brief', 'plan', 'scores', 'changeset', 'findings', 'check'].map((t) => [t, { label: t, file: `${t}.md`, view: 'markdown' as const }])),
   prompts: names(['brief-system', 'brief-finalize', 'plan-system', 'plan', 'judge-system', 'judge-merge', 'execute-system', 'execute', 'fix', 'verify-system', 'verify', 'execute-from-request', 'verify-from-request']),
   judge: { schema: () => ({}), render: () => '', final: () => '' },

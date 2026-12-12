@@ -11,7 +11,7 @@ import { newRunId } from '../store.ts';
 import { loadTemplate, templateDir } from '../template/load.ts';
 import type { Kind, StageSpec } from '../template/types.ts';
 import { checkBindings, order, resolveRoles } from '../template/validate.ts';
-import { createGitWorkspace, openWorkspace } from '../workspace.ts';
+import { createFolderWorkspace, createGitWorkspace, openWorkspace } from '../workspace.ts';
 import { ask, decide, feedbackLoop, pending, save, Pause, type AutoResult, type Ctx, type KindHandler, type Outcome } from './ctx.ts';
 import { chat } from './kinds/chat.ts';
 import { deliver } from './kinds/deliver.ts';
@@ -54,7 +54,7 @@ export async function createRun(
   const budgetUsd = opts.budgetUsd === 0 ? undefined : (opts.budgetUsd ?? t.limits?.budget_usd);
 
   const id = newRunId();
-  const workspace = await createGitWorkspace(repoArg, id);
+  const workspace = t.pack.workspace === 'folder' ? await createFolderWorkspace(repoArg, id) : await createGitWorkspace(repoArg, id);
   const run = newRun({ id, params, workspace, templateId, templateHash: t.hash, roles: bound, budgetUsd }, t);
   // 模板整份拷进运行目录：之后改模板不影响这次运行。先拷模板再存状态，中途被杀也不会留下没有模板的运行
   await cp(dir, templateDirOf(id), { recursive: true });
@@ -66,7 +66,7 @@ export async function drive(run: RunV2, desk: Desk): Promise<void> {
   const release = await lockRun(run.id);
   try {
     const t = await loadTemplate(templateDirOf(run.id), codePack);
-    const ctx: Ctx = { run, t, pack: codePack, desk, ws: openWorkspace(run.workspace) };
+    const ctx: Ctx = { run, t, pack: t.pack, desk, ws: openWorkspace(run.workspace) };
     if (markInterrupted(run).length) await save(ctx);
     for (const w of checkBindings(t, run.roles).warnings) desk.notice(run, 'warn', w);
 

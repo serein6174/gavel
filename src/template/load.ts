@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs';
 import { readFile, readdir } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { LineCounter, isNode, parseDocument } from 'yaml';
+import { packs } from '../packs/index.ts';
 import type { Pack } from '../packs/types.ts';
 import { BUILTIN_TEMPLATES, USER_TEMPLATES } from '../paths.ts';
 import { TemplateError, isLoop, type Issue, type StageSpec, type Template } from './types.ts';
@@ -27,7 +28,7 @@ function allowedVars(s: StageSpec, slot: 'system' | 'prompt' | 'finalize' | 'fix
   if (s.kind === 'judge') return [...inputs, 'candidates', 'names', 'count', 'marks', 'feedback'];
   if (slot === 'system' || slot === 'finalize') return [];
   if (slot === 'fix') return ['feedback'];
-  return s.kind === 'verify' ? [...inputs, 'base'] : inputs;
+  return s.kind === 'verify' ? [...inputs, 'base', 'files'] : inputs;
 }
 
 async function checkPromptVars(raw: { stages: Template['stages'] }, dir: string, pack: Pack, lineOf: (at: At) => number | undefined): Promise<Issue[]> {
@@ -74,6 +75,12 @@ export async function loadTemplate(dir: string, pack: Pack): Promise<Template> {
     }
   };
   const raw = doc.toJS();
+  // 模板写了领域就用那个领域的包；没写就用调用方给的（默认是写代码）
+  const domain: string = typeof raw?.domain === 'string' ? raw.domain : pack.name;
+  if (raw?.domain !== undefined && !packs[domain]) {
+    throw new TemplateError(dir, [{ path: 'domain', line: lineOf(['domain']), message: `没有名为 ${raw.domain} 的领域（可用：${Object.keys(packs).join('、')}）` }]);
+  }
+  pack = packs[domain] ?? pack;
   const issues: Issue[] = validate(raw, pack).map((i) => ({ path: fmt(i.at), line: lineOf(i.at), message: i.message }));
   if (!issues.length) {
     for (const f of promptFiles(raw)) if (!existsSync(join(dir, f))) issues.push({ path: '', message: `找不到提示词文件 ${f}` });
@@ -87,6 +94,8 @@ export async function loadTemplate(dir: string, pack: Pack): Promise<Template> {
     ...raw,
     params: raw.params ?? { request: { type: 'text' } },
     constraints: raw.constraints ?? [],
+    domain,
+    pack,
     id: basename(dir),
     dir,
     hash: h.digest('hex'),
@@ -97,6 +106,9 @@ export interface TemplateInfo {
   id: string;
   name: string;
   description?: string;
+  // 领域的名字，以及它在什么里面干活
+  domainLabel: string;
+  workspace: 'git' | 'folder';
   roles: { name: string; label: string; default: string }[];
   params: { name: string; label: string; default?: string }[];
   budgetUsd?: number;
@@ -123,12 +135,12 @@ export async function listTemplates(pack: Pack): Promise<TemplateInfo[]> {
       if (!existsSync(join(dir, 'template.yaml'))) continue;
       try {
         const t = await loadTemplate(dir, pack);
-        out.set(id, { id, name: t.name, description: t.description, roles: Object.entries(t.roles).map(([name, r]) => ({ name, label: r.label ?? name, default: r.default })),
+        out.set(id, { id, name: t.name, description: t.description, domainLabel: t.pack.label, workspace: t.pack.workspace, roles: Object.entries(t.roles).map(([name, r]) => ({ name, label: r.label ?? name, default: r.default })),
           params: Object.entries(t.params).filter(([k]) => k !== 'request').map(([name, p]) => ({ name, label: p.label ?? name, default: p.default })),
           budgetUsd: t.limits?.budget_usd, builtin, dir,
         });
       } catch (e: any) {
-        out.set(id, { id, name: id, roles: [], params: [], builtin, dir, error: e?.message ?? String(e) });
+        out.set(id, { id, name: id, domainLabel: '', workspace: 'git', roles: [], params: [], builtin, dir, error: e?.message ?? String(e) });
       }
     }
   }

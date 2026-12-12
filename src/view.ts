@@ -35,6 +35,8 @@ export interface RunView {
   budgetUsd?: number;
   // 角色 → 模型
   roles: Record<string, string>;
+  // git：在仓库的工作区里干活，交付是合并；folder：在文件夹的副本里干活，交付是放回文件夹
+  workspaceKind: 'git' | 'folder';
   branch: string;
   worktree: string;
   baseSha: string;
@@ -49,6 +51,9 @@ export interface TemplateView {
   name: string;
   description?: string;
   // 角色和它默认用的模型（已经套上了你上次的选择）
+  // 属于哪个领域（写代码、写文档），以及在什么里面干活
+  domainLabel: string;
+  workspace: 'git' | 'folder';
   roles: { name: string; label: string; default: string }[];
   // 除需求之外的参数，新建时可以改
   params: { name: string; label: string; default?: string }[];

@@ -61,7 +61,8 @@ export function stageArtifacts(run: RunV2, t: Template, stageId: string): { arti
   const node = run.nodes[stageId];
   const a = s && (currentAttempt(run, t, stageId) ?? finalAttempt(run, stageId) ?? node?.attempts.findLast((x) => x.status === 'done'));
   if (!s || !a || s.kind === 'deliver') return { artifacts: [] };
-  const type = codePack.types[s.output!.type];
+  const pack = t.pack;
+  const type = pack.types[s.output!.type];
   const f = (name: string) => outputFile(run, a, name);
   const md = (label: string, path: string): Artifact => ({ kind: 'markdown', label, path });
   let list: Artifact[] = [];
@@ -75,7 +76,7 @@ export function stageArtifacts(run: RunV2, t: Template, stageId: string): { arti
       break;
     case 'judge':
       list = [
-        'scores' in a.outputs ? { kind: 'review', label: codePack.types.scores.label, json: f('scores'), md: f('report') } : md(codePack.types.scores.label, f('report')),
+        'scores' in a.outputs ? { kind: 'review', label: pack.types.scores.label, json: f('scores'), md: f('report') } : md(pack.types.scores.label, f('report')),
         md(`定稿${type.label}`, f('main')),
       ];
       break;

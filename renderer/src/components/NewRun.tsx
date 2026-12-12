@@ -57,7 +57,7 @@ export function NewRun({ onCreated }: { onCreated: (id: string) => void }) {
       <div className="mx-auto max-w-2xl space-y-6 p-8">
         <h1 className="text-xl font-semibold">新建运行</h1>
         <div>
-          <label className="mb-1.5 block text-sm text-mute">仓库</label>
+          <label className="mb-1.5 block text-sm text-mute">{template?.workspace === 'folder' ? '文件夹（参考材料放在里面，写好的文档也放回这里）' : '仓库'}</label>
           <div className="flex gap-2">
             <input className={field} placeholder="/Users/you/workspace/project" value={repo} onChange={(e) => setRepo(e.target.value)} />
             <button className="shrink-0 rounded-md border border-line px-3 text-sm hover:border-accent-dim" onClick={async () => { const p = await api.pickRepo(); if (p) setRepo(p); }}>

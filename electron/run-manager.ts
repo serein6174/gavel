@@ -70,7 +70,7 @@ export class RunManager {
     if (err !== undefined) {
       return {
         id, repo: '', repoName: '无法读取', request: err.split('\n')[0], stage: 'done', stages: [], templateName: '', status: 'error',
-        chat: [], log: [], notices: [], error: err, costUsd: 0, roles: {}, branch: '', worktree: '', baseSha: '', merged: false,
+        chat: [], log: [], notices: [], error: err, costUsd: 0, roles: {}, workspaceKind: 'git', branch: '', worktree: '', baseSha: '', merged: false,
       };
     }
     const l = this.runs.get(id)!;
@@ -80,7 +80,7 @@ export class RunManager {
       id: s.id, repo: w.repo, repoName: basename(w.repo), request: s.params.request ?? '',
       stage: currentStage(s, l.t)?.id ?? 'done', stages: stageViews(s, l.t), templateName: l.t.name, status: l.status,
       card: l.card, chat: l.chat, log: l.log, notices: l.notices, error: l.error, costUsd: s.costUsd, budgetUsd: s.budgetUsd,
-      roles: s.roles, branch: w.branch, worktree: w.path, baseSha: w.baseSha,
+      roles: s.roles, workspaceKind: w.kind, branch: w.branch, worktree: w.path, baseSha: w.baseSha,
       merged: s.decisions.some((d) => d.action === 'merged'),
     };
   }

@@ -7,6 +7,8 @@ const COLORS = ['bg-accent', 'bg-[#8f8aff]', 'bg-[#e0a458]', 'bg-[#e07a9a]'];
 interface Review {
   // 匿名名字 → 候选原名
   map: Record<string, string>;
+  // 候选叫什么（方案、大纲……）；老的记录里没有
+  label?: string;
   scores: ({ criterion: string; note: string } & Record<string, number | string>)[];
   recommendation: string;
   rationale: string;
@@ -27,7 +29,7 @@ export function ReviewView({ data }: { data: Review }) {
   const names = Object.keys(data.map);
   const score = (s: Review['scores'][number], name: string) => Number(s[KEY[name]] ?? 0);
   const sum = (name: string) => data.scores.reduce((a, s) => a + score(s, name), 0);
-  const label = (name: string) => `${name}（方案 ${data.map[name]}）`;
+  const label = (name: string) => `${name}（${data.label ?? '方案'} ${data.map[name]}）`;
   return (
     <div className="space-y-5">
       <div className="flex items-center gap-4 rounded-lg border border-accent-dim/60 bg-accent-dim/15 px-4 py-3">
