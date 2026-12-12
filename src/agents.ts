@@ -28,6 +28,13 @@ export interface AgentCall {
   model?: string;
   logFile?: string;
   onEvent?: (kind: AgentEventKind, text: string) => void;
+  // 以下只对走接口的模型有用（命令行代理自带这些能力）：
+  // 替模型执行一条命令。怎么执行（沙箱里跑，还是先问用户）由调用方决定；不给就是不让它跑命令
+  runCommand?: (command: string, timeoutSec?: number) => Promise<string>;
+  // 给模型看的一句话：命令是在什么条件下执行的
+  runCommandNote?: string;
+  // 能跑命令但不许改文件（复核）
+  noFileWrites?: boolean;
 }
 
 export interface AgentResult {

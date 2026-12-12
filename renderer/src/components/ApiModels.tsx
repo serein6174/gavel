@@ -62,7 +62,7 @@ export function ApiModels() {
         <h2 className="text-base font-semibold">自定义模型</h2>
         <p className="mt-1 text-sm text-mute">
           除了 claude 和 codex 两个命令行，还可以登记走接口的模型（兼容 OpenAI 格式的都行，比如 DeepSeek、各家聚合接口）。登记之后，新建运行时就能把它选给某个角色。
-          这类模型能读仓库或文件夹里的文件（列目录、读文件、搜内容），但不能改文件、不能跑命令，所以适合评审、出方案、对话和只读的复核，不能当主笔。
+          这类模型自己只会一问一答，读文件、改文件、跑命令都由 Gavel 替它做，所以任何角色都能当。跑命令时有沙箱就在沙箱里跑（只能写工作目录、不能联网），没有沙箱就每条先问你。
         </p>
       </div>
 

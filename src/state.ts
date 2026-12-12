@@ -59,6 +59,8 @@ export interface RunV2 {
   // 花费上限（美元）和每次追加的额度；没有就不限
   budgetUsd?: number;
   budgetStep?: number;
+  // 没有沙箱时，接口模型要跑命令得你同意；点过「这次运行里都允许」就记在这里
+  allowModelCommands?: boolean;
   decisions: Decision[];
 }
 

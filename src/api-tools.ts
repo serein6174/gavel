@@ -80,6 +80,20 @@ export const WRITE_TOOLS = [
   },
 ] as const;
 
+// 能跑命令的步骤再给这一个。真正怎么执行由调用方决定（沙箱里跑，或者先问用户）
+export const RUN_TOOL = {
+  type: 'function',
+  function: {
+    name: 'run_command',
+    description: '在当前工作目录里执行一条 shell 命令（跑测试、检查、构建等），返回退出码和输出的末尾。',
+    parameters: {
+      type: 'object',
+      properties: { command: { type: 'string', description: '要执行的命令' }, timeout_sec: { type: 'integer', description: '最多跑多少秒，默认 300' } },
+      required: ['command'],
+    },
+  },
+} as const;
+
 // 这些目录又大又没用，列目录和搜索都跳过
 const SKIP = new Set(['.git', 'node_modules', '.venv', '__pycache__', 'dist', 'out', 'build', '.next', 'target']);
 const MAX_FILE = 2 * 1024 * 1024;
@@ -232,6 +246,7 @@ export function describeTool(name: string, rawArgs: string): string {
   if (name === 'read_file') return `读 ${a.path ?? ''}`;
   if (name === 'list_dir') return `看目录 ${a.path ?? '.'}`;
   if (name === 'search') return `搜 ${a.pattern ?? ''}${a.path ? ` 于 ${a.path}` : ''}`;
+  if (name === 'run_command') return String(a.command ?? '');
   if (name === 'write_file') return `写 ${a.path ?? ''}`;
   if (name === 'edit_file') return `改 ${a.path ?? ''}`;
   return name;

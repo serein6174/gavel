@@ -62,3 +62,29 @@ export function spawnTool(cmd: string, args: string[], opts: SpawnOptions): Chil
 
 // 经过 cmd.exe 的参数里不能有换行（会被截断）。调用方据此决定把长文本改走标准输入
 export const argsMustBeSingleLine = (cmd: string) => isWin && isBatch(resolveOnWindows(cmd));
+
+// 等一个子进程跑完，收集它的输出（标准输出和错误输出合在一起，太长只留末尾）。
+// 超时就连它起的子进程一起杀掉并立刻返回，退出码记为 124
+export function collect(child: ChildProcess, timeoutMs: number, onDone?: () => void): Promise<{ code: number; output: string }> {
+  return new Promise((resolve) => {
+    let output = '';
+    const add = (d: Buffer) => { output = (output + d.toString()).slice(-200_000); };
+    child.stdout?.on('data', add);
+    child.stderr?.on('data', add);
+    let done = false;
+    const finish = (r: { code: number; output: string }) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      onDone?.();
+      resolve(r);
+    };
+    // 到时间就杀并立刻返回，不等输出管道关闭（孙进程可能还握着）
+    const timer = setTimeout(() => {
+      killTree(child);
+      finish({ code: 124, output: `${output}\n（超过 ${Math.round(timeoutMs / 1000)} 秒，已终止）` });
+    }, timeoutMs);
+    child.on('error', (e) => finish({ code: 127, output: `${output}\n${e.message}` }));
+    child.on('close', (code, signal) => finish({ code: code ?? (signal ? 137 : 1), output }));
+  });
+}

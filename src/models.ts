@@ -20,7 +20,7 @@ export interface ApiModel {
 export interface ModelInfo {
   name: string;
   vendor: string;
-  // 命令行代理能读写仓库、跑命令；走接口的模型目前只能读文件，不能改、不能跑命令
+  // true：命令行代理，读写仓库、跑命令都是它自己来。false：走接口的模型，这些由 Gavel 替它做
   tools: boolean;
   api?: ApiModel;
 }

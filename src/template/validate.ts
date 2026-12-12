@@ -335,16 +335,6 @@ export function checkBindings(t: Template, roles: Record<string, string>): { err
     if (!(k in t.roles)) errors.push(`模板里没有角色 ${k}`);
     else if (!modelInfo(v)) errors.push(`角色 ${k} 绑定了未知的模型 ${v}（可用：${modelNames().join('、')}）`);
   }
-  // 走接口的模型能读文件、写文件，但不能跑命令
-  for (const s of order(t)) {
-    for (const r of [s.role, ...(s.roles ?? [])]) {
-      const m = r ? modelInfo(roles[r]) : undefined;
-      if (!r || !m || m.tools) continue;
-      const who = t.roles[r]?.label ?? r;
-      if (s.access === 'read+run') errors.push(`「${s.name}」要跑命令，${who} 选的 ${m.name} 走的是接口、跑不了。请换成命令行代理，或者把这一步的 access 改成 read`);
-      else if (s.kind === 'execute') warnings.push(`${who} 选的 ${m.name} 走的是接口：它能改文件，但不能自己跑测试。流程里最好有一步「跑命令」来替它检查`);
-    }
-  }
   for (const c of t.constraints) {
     const values = c.differ.map((r) => (c.by === 'vendor' ? (modelInfo(roles[r])?.vendor ?? roles[r]) : roles[r]));
     if (new Set(values).size === values.length) continue;

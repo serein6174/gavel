@@ -28,6 +28,8 @@ export const verify: KindHandler = {
       // 要能跑测试就得给写权限；跑完把它留下的任何痕迹清掉
       access: canRun ? 'write' : 'read',
       inWorkspace: true,
+      // 复核可以跑命令，但不许改文件（对走接口的模型，我们直接不给它写文件的工具）
+      noFileWrites: true,
       system: stage.system ? promptText(ctx, stage.system) : undefined,
       prompt: renderPrompt(promptText(ctx, stage.prompt!), vars),
       schema: type.schema,

@@ -5,7 +5,7 @@ import { copyFile, cp, mkdir, readFile, stat } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { onKillAll } from './agents.ts';
 import * as g from './git.ts';
-import { killTree, spawnShell } from './platform.ts';
+import { collect, killTree, spawnShell } from './platform.ts';
 import { HOME } from './store.ts';
 
 // 正在跑的命令。按进程组杀，连同它们起的子进程
@@ -79,31 +79,10 @@ class GitWorkspace implements Workspace {
   sourcePath() { return this.ref.repo; }
   workPath() { return this.ref.path; }
   exec(command: string, timeoutMs: number): Promise<{ code: number; output: string }> {
-    return new Promise((resolve) => {
-      // 单独一个进程组：超时或退出应用时连它起的子进程一起杀掉，不然 npm test 之类挂住了杀不干净
-      const child = spawnShell(command, { cwd: this.ref.path, stdio: ['ignore', 'pipe', 'pipe'] });
-      commands.add(child);
-      let output = '';
-      // 输出太长只留末尾，够看失败原因就行
-      const add = (d: Buffer) => { output = (output + d.toString()).slice(-200_000); };
-      child.stdout!.on('data', add);
-      child.stderr!.on('data', add);
-      let done = false;
-      const finish = (r: { code: number; output: string }) => {
-        if (done) return;
-        done = true;
-        clearTimeout(timer);
-        commands.delete(child);
-        resolve(r);
-      };
-      // 到时间就杀并立刻返回，不等输出管道关闭（孙进程可能还握着）
-      const timer = setTimeout(() => {
-        killTree(child);
-        finish({ code: 124, output: `${output}\n（超过 ${Math.round(timeoutMs / 1000)} 秒，已终止）` });
-      }, timeoutMs);
-      child.on('error', (e) => finish({ code: 127, output: `${output}\n${e.message}` }));
-      child.on('close', (code, signal) => finish({ code: code ?? (signal ? 137 : 1), output }));
-    });
+    // 单独一个进程组：超时或退出应用时连它起的子进程一起杀掉，不然 npm test 之类挂住了杀不干净
+    const child = spawnShell(command, { cwd: this.ref.path, stdio: ['ignore', 'pipe', 'pipe'] });
+    commands.add(child);
+    return collect(child, timeoutMs, () => commands.delete(child));
   }
   describe() { return `工作区：${this.ref.path}（分支 ${this.ref.branch}）`; }
   cleanupHint() { return `可清理工作区：git worktree remove ${this.ref.path}`; }

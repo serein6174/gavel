@@ -2,7 +2,9 @@
 import { readFileSync } from 'node:fs';
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
-import { callAgent, type Access, type AgentKind, type AgentResult } from '../agents.ts';
+import { callAgent, type Access, type AgentCall, type AgentKind, type AgentResult } from '../agents.ts';
+import { modelInfo } from '../models.ts';
+import { runSandboxed, sandboxAvailable } from '../sandbox.ts';
 import type { Action, Answer, DecisionCard, Desk } from '../desk.ts';
 import type { ArtifactType, Pack } from '../packs/types.ts';
 import {
@@ -81,7 +83,8 @@ export function nextName(ctx: Ctx, stage: StageSpec): string {
 export async function agent(
   ctx: Ctx, stage: StageSpec, a: Attempt, label: string, role: string,
   // quiet：不往进度里推这次调用的内容和模型名（匿名的并行产出用，免得从进度里对出谁是谁）
-  call: { access: Access; system?: string; prompt: string; schema?: object; resume?: string; inWorkspace?: boolean; quiet?: boolean },
+  // noFileWrites：能跑命令但不许改文件（复核）
+  call: { access: Access; system?: string; prompt: string; schema?: object; resume?: string; inWorkspace?: boolean; quiet?: boolean; noFileWrites?: boolean },
 ): Promise<AgentResult> {
   const model = modelOf(ctx, role);
   const ev = (kind: 'start' | 'tool' | 'cmd' | 'file' | 'text', text: string) => {
@@ -96,8 +99,10 @@ export async function agent(
     a.costUsd = (a.costUsd ?? 0) + usd;
     await save(ctx);
   };
+  // 走接口的模型自己不会跑命令，要动手的步骤由我们替它跑
+  const runner = modelInfo(model)?.api && rest.access === 'write' ? await commandRunner(ctx, stage, cwd) : undefined;
   try {
-    const r = await callAgent({ ...rest, agent: model, cwd, logFile: join(attemptDir(ctx.run.id, stage.id, a.n), `${label}.jsonl`), onEvent: ev });
+    const r = await callAgent({ ...rest, ...runner, agent: model, cwd, logFile: join(attemptDir(ctx.run.id, stage.id, a.n), `${label}.jsonl`), onEvent: ev });
     await charge(r.costUsd ?? 0);
     return r;
   } catch (e: any) {
@@ -105,6 +110,42 @@ export async function agent(
     if (typeof e?.costUsd === 'number') await charge(e.costUsd);
     throw e;
   }
+}
+
+// 替走接口的模型执行命令。有沙箱就在沙箱里直接跑（只能写工作目录、不能联网）；
+// 没有沙箱（Windows，或者没装 codex）就每条命令先问你。
+async function commandRunner(ctx: Ctx, stage: StageSpec, cwd: string): Promise<Pick<AgentCall, 'runCommand' | 'runCommandNote'>> {
+  const sandboxed = await sandboxAvailable();
+  const report = (r: { code: number; output: string }) => {
+    const tail = r.output.trimEnd().slice(-12_000);
+    return `退出码 ${r.code}${r.code === 124 ? '（超时）' : ''}\n${tail || '（没有输出）'}`;
+  };
+  const runCommand = async (command: string, timeoutSec?: number): Promise<string> => {
+    const ms = Math.max(1, Math.min(1800, Math.floor(timeoutSec ?? 300))) * 1000;
+    if (sandboxed) return report(await runSandboxed(cwd, command, ms));
+    if (!ctx.run.allowModelCommands) {
+      const ans = await ask(ctx, stage, {
+        title: `「${stage.name}」的模型想执行一条命令，允许吗？`,
+        summary: `${command}\n\n在这里执行：${cwd}\n这台机器上没有可用的沙箱，命令会直接在你的系统里运行，所以先问你。`,
+        artifacts: [],
+        actions: [
+          { key: 'y', label: '允许这一次' },
+          { key: 'a', label: '这次运行里都允许' },
+          { key: 'n', label: '不允许', danger: true },
+        ],
+      }, false);
+      await decide(ctx, stage, ans.key === 'n' ? 'model-command-denied' : 'model-command-allowed', command);
+      if (ans.key === 'n') return '用户没有同意执行这条命令。换一个办法，或者说明为什么需要它。';
+      if (ans.key === 'a') { ctx.run.allowModelCommands = true; await save(ctx); }
+    }
+    return report(await ctx.ws.exec(command, ms));
+  };
+  return {
+    runCommand,
+    runCommandNote: sandboxed
+      ? '命令在沙箱里执行：只能写当前工作目录和临时目录，不能联网（所以装依赖、下载东西会失败）。'
+      : '每条命令执行前都要用户同意，所以只跑必要的；被拒绝了就换个办法。',
+  };
 }
 
 // 解析提示词引用：内置的从领域包取，其余从运行目录里的模板副本读
