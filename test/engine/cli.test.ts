@@ -2,7 +2,8 @@
 import './env.ts';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { BUILTIN_TEMPLATES, USER_TEMPLATES } from '../../src/paths.ts';
@@ -119,4 +120,19 @@ test('--param 和 --budget：传给流程；终端里会显示叫你的原因', 
   assert.match(r.out, /原因（留给以后的统计）/);
   assert.match(gavel(['run', '--budget', 'abc', repo, '需求']).out, /--budget 后面写一个大于 0 的数字/);
   assert.match(gavel(['run', '--template', 'checked', '--param', 'nope=1', repo, '需求']).out, /模板里没有参数 nope/);
+});
+
+test('在一个还不是仓库的文件夹里跑：先说缺什么；加上 --init 就替你建好再跑', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'gavel-test-plain-'));
+  writeFileSync(join(dir, 'notes.txt'), '已有的文件\n');
+  useFakeWith(passOnly);
+  const no = gavel(['run', '--template', 'quick', dir, '需求'], '');
+  assert.equal(no.code, 1);
+  assert.match(no.out, /还不是 git 仓库[\s\S]*加上 --init/);
+  assert.ok(!existsSync(join(dir, '.git')), '没说 --init 就不该动这个文件夹');
+
+  const yes = gavel(['run', '--init', '--template', 'quick', dir, '需求'], 'y\ny\nn\n');
+  assert.equal(yes.code, 0, yes.out);
+  assert.ok(existsSync(join(dir, '.git')));
+  assert.match(yes.out, /拍板：主笔产出/);
 });

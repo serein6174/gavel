@@ -47,6 +47,12 @@ export function NewRun({ onCreated, onManage }: { onCreated: (id: string) => voi
     setBusy(true);
     setError('');
     try {
+      // 文件夹还不存在、还不是仓库、还没有提交：说清楚要做什么，点了头再替你建好
+      const need = await api.inspectWorkspace?.(repo, templateId);
+      if (need && !need.ok) {
+        if (!confirm(need.message)) return setBusy(false);
+        await api.initWorkspace(repo, templateId);
+      }
       // 上限留空就是不限（传 0）；没动过输入框就用模板里写的
       onCreated(await api.newRun(repo, request, templateId, roles, { params: params[templateId], budgetUsd: budgetText === undefined ? undefined : budgetText.trim() ? Number(budgetText) : 0 }));
     } catch (e: any) {
@@ -66,8 +72,8 @@ export function NewRun({ onCreated, onManage }: { onCreated: (id: string) => voi
             placeholder="说清楚要做的事。粗一点也行，带「创意」这类对话步骤的流程会先和你聊清楚。" value={request} onChange={(e) => setRequest(e.target.value)} />
           <div className="mt-1 flex items-center gap-2">
             <input aria-label={folder ? '文件夹' : '仓库'} className={`min-w-0 flex-1 font-mono text-xs ${small}`} value={repo} onChange={(e) => setRepo(e.target.value)}
-              placeholder={folder ? '在哪个文件夹里写（参考材料放里面，写好的也放回这里）' : navigator.platform.startsWith('Win') ? 'C:\\Users\\you\\project' : '/Users/you/workspace/project'} />
-            <button className={`shrink-0 hover:bg-panel2 ${small}`} onClick={async () => { const p = await api.pickRepo(); if (p) setRepo(p); }}>选择…</button>
+              placeholder={folder ? '在哪个文件夹里写（参考材料放里面，写好的也放回这里；不存在会新建）' : navigator.platform.startsWith('Win') ? 'C:\\Users\\you\\project' : '/Users/you/workspace/project'} />
+            <button title="选一个已有的文件夹，或者在选择框里新建一个" className={`shrink-0 hover:bg-panel2 ${small}`} onClick={async () => { const p = await api.pickRepo(); if (p) setRepo(p); }}>选择或新建…</button>
             <button aria-label="开始" title="开始" className="grid h-[30px] shrink-0 place-items-center rounded-full bg-accent px-3.5 text-[13px] text-bg disabled:opacity-30" disabled={!ready} onClick={start}>开始</button>
           </div>
         </div>

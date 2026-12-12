@@ -16,6 +16,7 @@ import { checkBindings, resolveRoles } from '../src/template/validate.ts';
 import { repoRoot } from '../src/git.ts';
 import { addTodo, listTodos, removeTodo, updateTodo } from '../src/todos.ts';
 import type { ApiModelView, ProviderView, RunView, TemplateView, TodoView } from '../src/view.ts';
+import { initWorkspace, inspectWorkspace } from '../src/workspace.ts';
 import { checkEnv, loadLoginEnv } from './env.ts';
 import { RunManager } from './run-manager.ts';
 
@@ -115,9 +116,18 @@ ipcMain.handle('todos:run', async (_e, id: string, templateId: string, opts?: { 
   return runId;
 });
 ipcMain.handle('repo:pick', async () => {
-  const r = await dialog.showOpenDialog(win!, { properties: ['openDirectory'], title: '选择 git 仓库' });
+  // createDirectory：在选择框里可以直接新建文件夹
+  const r = await dialog.showOpenDialog(win!, { properties: ['openDirectory', 'createDirectory'], title: '选择或新建一个文件夹', buttonLabel: '用这个文件夹' });
   return r.canceled ? null : r.filePaths[0];
 });
+// 模板决定要的是仓库还是普通文件夹
+const workspaceKind = async (templateId: string) => {
+  const dir = templateDir(templateId);
+  if (!dir) throw new Error(`没有名为 ${templateId} 的模板`);
+  return (await loadTemplate(dir, codePack)).pack.workspace;
+};
+ipcMain.handle('workspace:inspect', async (_e, path: string, templateId: string) => inspectWorkspace(path, await workspaceKind(templateId)));
+ipcMain.handle('workspace:init', async (_e, path: string, templateId: string) => initWorkspace(path, await workspaceKind(templateId)));
 ipcMain.handle('file:read', (_e, p: string) => readFile(guardPath(p), 'utf8'));
 ipcMain.handle('file:write', (_e, p: string, content: string) => writeFile(guardPath(p), content));
 ipcMain.handle('shell:open', (_e, p: string) => shell.openPath(guardPath(p)));

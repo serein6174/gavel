@@ -1,7 +1,8 @@
 // 工作区：积木干活的那个可写、可回退的目录。引擎只认这个接口，不直接碰 git。
 import type { ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { copyFile, cp, mkdir, readFile, stat } from 'node:fs/promises';
+import { copyFile, cp, mkdir, readdir, readFile, stat } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { onKillAll } from './agents.ts';
 import * as g from './git.ts';
@@ -180,4 +181,48 @@ export async function createGitWorkspace(repoArg: string, runId: string): Promis
     branch: `gavel/${runId}`,
     path: join(HOME, 'worktrees', `${basename(repo)}-${runId}`),
   };
+}
+
+// ── 新建工作区：文件夹还不存在、还不是仓库、还没有提交时，先看缺什么，问过人再补上 ──
+
+export type WorkspaceCheck = { ok: true } | { ok: false; step: 'create' | 'init' | 'commit'; message: string };
+
+const isDir = async (p: string) => (await stat(p).catch(() => null))?.isDirectory() ?? false;
+
+// 这个地方能不能直接用；不能的话缺哪一步、要对用户说什么
+export async function inspectWorkspace(pathArg: string, kind: 'git' | 'folder'): Promise<WorkspaceCheck> {
+  const dir = resolve(pathArg);
+  if (!(await isDir(dir))) {
+    if (existsSync(dir)) throw new Error(`${dir} 是一个文件，不是文件夹`);
+    return { ok: false, step: 'create', message: kind === 'git' ? `文件夹 ${dir} 还不存在。要新建它，并初始化成 git 仓库吗？` : `文件夹 ${dir} 还不存在，要新建吗？` };
+  }
+  if (kind === 'folder') return { ok: true };
+  const root = await g.repoRoot(dir).catch(() => null);
+  if (!root) {
+    const n = (await readdir(dir)).filter((x) => x !== '.DS_Store').length;
+    return {
+      ok: false, step: 'init',
+      message: `${dir} 还不是 git 仓库。Gavel 要在仓库里另开一个工作区干活，这样不会动你现有的文件。\n\n要在这里执行 git init${n ? `，并把现有的 ${n} 项内容做一次初始提交` : ''}吗？`,
+    };
+  }
+  if (!(await g.headSha(root).catch(() => null))) {
+    return { ok: false, step: 'commit', message: `仓库 ${root} 还没有任何提交，Gavel 需要一个起点。\n\n要把现有的内容做一次初始提交吗？` };
+  }
+  return { ok: true };
+}
+
+// 把缺的补上：建文件夹、git init、初始提交。调用前必须已经问过用户
+export async function initWorkspace(pathArg: string, kind: 'git' | 'folder'): Promise<void> {
+  const dir = resolve(pathArg);
+  // 在这些地方做「全部提交」会把整个家目录卷进去，直接拒绝
+  if (dir === resolve(homedir()) || dirname(dir) === dir) throw new Error(`不能把 ${dir} 整个当成工作区，请选一个具体的项目文件夹`);
+  await mkdir(dir, { recursive: true });
+  if (kind === 'folder') return;
+  if (!(await g.repoRoot(dir).catch(() => null))) await g.git(dir, 'init', '-q', '-b', 'main');
+  const root = await g.repoRoot(dir);
+  if (await g.headSha(root).catch(() => null)) return;
+  await g.git(root, 'add', '-A');
+  // 用户配过 git 身份就用他的；没配过就用一个占位的，免得提交不了
+  await g.git(root, 'commit', '-q', '--allow-empty', '--no-verify', '-m', '初始提交').catch(() =>
+    g.git(root, '-c', 'user.name=gavel', '-c', 'user.email=gavel@localhost', 'commit', '-q', '--allow-empty', '--no-verify', '-m', '初始提交'));
 }

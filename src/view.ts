@@ -156,6 +156,10 @@ export interface GavelApi {
   answer(id: string, a: Answer): Promise<void>;
   chat(id: string, text: string | null): Promise<void>;
   pickRepo(): Promise<string | null>;
+  // 这个地方能不能直接当工作区用；不能的话缺什么（文件夹不存在、不是仓库、没有提交）
+  inspectWorkspace(path: string, templateId: string): Promise<{ ok: true } | { ok: false; step: string; message: string }>;
+  // 把缺的补上。调用前要先让用户确认
+  initWorkspace(path: string, templateId: string): Promise<void>;
   readFile(path: string): Promise<string>;
   writeFile(path: string, content: string): Promise<void>;
   openPath(path: string): Promise<void>;

@@ -13,6 +13,7 @@ import { listTemplates, loadTemplate, templateDir } from './template/load.ts';
 import { order } from './template/validate.ts';
 import { TerminalDesk } from './terminal-desk.ts';
 import { addTodo, listTodos, removeTodo, updateTodo, type Todo } from './todos.ts';
+import { initWorkspace, inspectWorkspace } from './workspace.ts';
 import { repoRoot } from './git.ts';
 import { askMultiline, c } from './ui.ts';
 
@@ -22,6 +23,7 @@ const USAGE = `用法：
       --role <角色>=<模型>            指定某个角色用哪个模型，可以写多次
       --param <参数>=<值>             模板里除需求之外的参数，可以写多次
       --budget <美元>                 花费上限，到了会停下来问
+      --init                          文件夹不存在、不是 git 仓库或没有提交时，替你建好（git init + 初始提交）
   gavel resume [运行id]               继续某次运行（默认最近一次未完成的）
   gavel list                          列出所有运行
   gavel todo add <仓库路径> <内容>     记一条待办（--template <编号> 指定建议的流程）
@@ -39,6 +41,7 @@ async function cmdRun(args: string[], todo?: Todo) {
   const roles: Record<string, string> = {};
   const params: Record<string, string> = {};
   let budgetUsd: number | undefined;
+  let init = false;
   const rest: string[] = [];
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--template') template = args[++i] ?? '';
@@ -53,13 +56,24 @@ async function cmdRun(args: string[], todo?: Todo) {
     } else if (args[i] === '--budget') {
       budgetUsd = Number(args[++i]);
       if (!(budgetUsd > 0)) throw new Error('--budget 后面写一个大于 0 的数字（美元）');
-    } else rest.push(args[i]);
+    } else if (args[i] === '--init') init = true;
+    else rest.push(args[i]);
   }
   // 跑待办：仓库和需求都来自待办，流程没指定就用待办建议的
   if (todo && !args.includes('--template')) template = todo.templateId ?? 'quick';
   const [repoArg, ...reqParts] = todo ? [todo.repo, todo.text] : rest;
   if (!repoArg) throw new Error(USAGE);
   const request = reqParts.join(' ').trim() || (await askMultiline('你想在这个仓库里做什么？'));
+  // 这个地方还不能直接用（文件夹不存在、不是仓库、没有提交）：说清楚缺什么；加了 --init 就替你建好
+  const tdir = templateDir(template);
+  if (tdir) {
+    const kind = (await loadTemplate(tdir, codePack)).pack.workspace;
+    const need = await inspectWorkspace(repoArg, kind);
+    if (!need.ok) {
+      if (!init) throw new Error(`${need.message.split('\n')[0]}\n加上 --init，Gavel 会替你建好。`);
+      await initWorkspace(repoArg, kind);
+    }
+  }
   // 上次记住的模型选择里，模板现在已经没有的角色不带上
   const dir = templateDir(template);
   const known = dir ? Object.keys((await loadTemplate(dir, codePack)).roles) : [];
