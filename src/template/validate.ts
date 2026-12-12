@@ -7,11 +7,11 @@ export type At = (string | number)[];
 export interface RawIssue { at: At; message: string }
 
 
-const TOP_KEYS = ['gavel', 'name', 'description', 'params', 'roles', 'constraints', 'stages'];
-const STAGE_KEYS = ['id', 'name', 'kind', 'role', 'roles', 'access', 'inputs', 'candidates', 'system', 'prompt', 'finalize', 'fix', 'output', 'mode', 'anonymize', 'action', 'requires', 'gate'];
+const TOP_KEYS = ['gavel', 'name', 'description', 'params', 'roles', 'constraints', 'limits', 'stages'];
+const STAGE_KEYS = ['id', 'name', 'kind', 'role', 'roles', 'access', 'inputs', 'candidates', 'system', 'prompt', 'finalize', 'fix', 'output', 'mode', 'anonymize', 'blind', 'command', 'timeout_sec', 'action', 'requires', 'gate'];
 const LOOP_KEYS = ['loop', 'name', 'max', 'until', 'feedback', 'on_max', 'stages'];
-// 设计稿里有、但要到 M2b 才实现的字段：明确拒绝，不静默忽略
-const LATER_KEYS = ['limits', 'when', 'checklist', 'rubric', 'tally', 'exclude_own', 'command', 'timeout_sec'];
+// 设计稿里有、但还没实现的字段：明确拒绝，不静默忽略
+const LATER_KEYS = ['when', 'checklist', 'rubric', 'tally', 'exclude_own'];
 
 const ACCESS: Record<Kind, string[]> = {
   chat: ['none', 'read'],
@@ -19,11 +19,14 @@ const ACCESS: Record<Kind, string[]> = {
   judge: ['none', 'read'],
   execute: ['write'],
   verify: ['read', 'read+run'],
+  run: [],
   deliver: [],
 };
 
 const isObj = (x: unknown): x is Record<string, any> => typeof x === 'object' && x !== null && !Array.isArray(x);
 const isStr = (x: unknown): x is string => typeof x === 'string' && x.length > 0;
+// 有「通过 / 不通过」结论的积木
+const hasPassed = (kind: unknown) => kind === 'verify' || kind === 'run';
 
 // 按执行顺序展开所有积木（循环体原地展开）
 export function order(t: { stages: NodeSpec[] }): StageSpec[] {
@@ -74,7 +77,7 @@ export function validate(doc: unknown, pack: Pack): RawIssue[] {
   const checkKeys = (obj: Record<string, any>, allowed: string[], at: At) => {
     for (const k of Object.keys(obj)) {
       if (allowed.includes(k)) continue;
-      err([...at, k], LATER_KEYS.includes(k) ? `字段 ${k} 要到 M2b 才支持` : `未知字段 ${k}`);
+      err([...at, k], LATER_KEYS.includes(k) ? `字段 ${k} 还不支持` : `未知字段 ${k}`);
     }
   };
 
@@ -86,7 +89,15 @@ export function validate(doc: unknown, pack: Pack): RawIssue[] {
   if (doc.params !== undefined && !isObj(doc.params)) err(['params'], 'params 应该是一个对象');
   for (const [k, v] of Object.entries(params)) {
     if (!isObj(v) || v.type !== 'text') err(['params', k], `参数 ${k} 的 type 目前只支持 text`);
-    if (k !== 'request') err(['params', k], `目前只支持 request 这一个参数，其他参数要到 M2b 才支持`);
+    if (isObj(v) && v.default !== undefined && typeof v.default !== 'string') err(['params', k], `参数 ${k} 的默认值要写成文字（加引号）`);
+  }
+
+  if (doc.limits !== undefined) {
+    if (!isObj(doc.limits)) err(['limits'], 'limits 应该是一个对象');
+    else {
+      checkKeys(doc.limits, ['budget_usd'], ['limits']);
+      if (doc.limits.budget_usd !== undefined && !(typeof doc.limits.budget_usd === 'number' && doc.limits.budget_usd > 0)) err(['limits', 'budget_usd'], 'budget_usd 应该是大于 0 的数字（美元）');
+    }
   }
 
   const roles: Record<string, any> = isObj(doc.roles) ? doc.roles : {};
@@ -126,7 +137,7 @@ export function validate(doc: unknown, pack: Pack): RawIssue[] {
         if (!isStr(n.name)) err([...here, 'name'], '循环缺少名字 name');
         if (!Number.isInteger(n.max) || n.max < 1) err([...here, 'max'], 'max 应该是不小于 1 的整数');
         if (n.on_max !== undefined && n.on_max !== 'gate') err([...here, 'on_max'], 'on_max 目前只支持 gate');
-        if ('gate' in n) err([...here, 'gate'], '循环上的 gate 要到 M2b 才支持');
+        if ('gate' in n) err([...here, 'gate'], '循环上的 gate 还不支持');
         const body: string[] = [];
         loops.push({ spec: n, at: here, body });
         if (!Array.isArray(n.stages) || n.stages.length === 0) err([...here, 'stages'], '循环体 stages 不能为空');
@@ -163,26 +174,25 @@ export function validate(doc: unknown, pack: Pack): RawIssue[] {
     const at = s.at;
     if (!isStr(n.name)) err([...at, 'name'], `积木 ${id} 缺少名字 name`);
     if (!KINDS.includes(n.kind)) {
-      err([...at, 'kind'], n.kind === 'run' ? '积木类型 run 要到 M2b 才支持' : `未知的积木类型 ${n.kind}`);
+      err([...at, 'kind'], n.kind === 'run' ? '积木类型 run 还不支持' : `未知的积木类型 ${n.kind}`);
       continue;
     }
     const kind: Kind = n.kind;
 
-    if (n.gate !== 'always') {
-      err([...at, 'gate'], n.gate === 'auto' || n.gate === 'on-issue' ? `gate: ${n.gate} 要到 M2b 才支持，目前只能写 always` : 'gate 目前只能写 always');
-    }
+    if (!['always', 'on-issue', 'auto'].includes(n.gate)) err([...at, 'gate'], 'gate 只能写 always、on-issue 或 auto');
+    else if (kind === 'deliver' && n.gate !== 'always') err([...at, 'gate'], '交付这一步永远要你拍板，gate 只能写 always');
 
     // 角色
     const multi = kind === 'parallel' || kind === 'judge';
-    if (kind === 'deliver') {
-      if (n.role !== undefined || n.roles !== undefined) err([...at, 'role'], 'deliver 不需要角色');
+    if (kind === 'deliver' || kind === 'run') {
+      if (n.role !== undefined || n.roles !== undefined) err([...at, 'role'], `${kind} 不需要角色`);
     } else if (multi) {
       if (n.role !== undefined) err([...at, 'role'], `${kind} 用 roles（列表），不用 role`);
       if (!Array.isArray(n.roles) || n.roles.length === 0) err([...at, 'roles'], `${kind} 缺少 roles`);
       else {
         n.roles.forEach((r: any, k: number) => { if (!(r in roles)) err([...at, 'roles', k], `角色 ${r} 没有定义`); });
         if (kind === 'parallel' && n.roles.length < 2) err([...at, 'roles'], 'parallel 至少要两个角色');
-        if (kind === 'judge' && n.roles.length !== 1) err([...at, 'roles'], '多个评委要到 M2b 才支持，目前 judge 只能有一个角色');
+        if (kind === 'judge' && n.roles.length !== 1) err([...at, 'roles'], '多个评委还不支持，目前 judge 只能有一个角色');
       }
     } else {
       if (n.roles !== undefined) err([...at, 'roles'], `${kind} 用 role（单个），不用 roles`);
@@ -191,8 +201,8 @@ export function validate(doc: unknown, pack: Pack): RawIssue[] {
     }
 
     // 权限
-    if (kind === 'deliver') {
-      if (n.access !== undefined) err([...at, 'access'], 'deliver 不需要 access');
+    if (kind === 'deliver' || kind === 'run') {
+      if (n.access !== undefined) err([...at, 'access'], `${kind} 不需要 access`);
     } else if (!ACCESS[kind].includes(n.access)) {
       err([...at, 'access'], `${kind} 的 access 只能是 ${ACCESS[kind].join(' 或 ')}`);
     }
@@ -213,7 +223,12 @@ export function validate(doc: unknown, pack: Pack): RawIssue[] {
         err([...at, key], '提示词文件必须在模板目录里，不能用绝对路径、.. 或网址');
       }
     };
-    if (kind !== 'deliver') {
+    if (kind === 'run') {
+      for (const k of ['system', 'prompt']) if (n[k] !== undefined) err([...at, k], 'run 直接执行命令，不需要提示词');
+      if (!isStr(n.command)) err([...at, 'command'], 'run 缺少要执行的命令 command');
+      else for (const m of n.command.matchAll(/\$\{params\.([\w-]+)\}/g)) if (!(m[1] in params)) err([...at, 'command'], `命令里用了不存在的参数 ${m[1]}`);
+      if (n.timeout_sec !== undefined && !(Number.isInteger(n.timeout_sec) && n.timeout_sec > 0)) err([...at, 'timeout_sec'], 'timeout_sec 应该是正整数（秒）');
+    } else if (kind !== 'deliver') {
       checkPrompt('system', kind === 'chat');
       checkPrompt('prompt', kind !== 'chat');
       if (kind === 'chat') checkPrompt('finalize', true);
@@ -225,6 +240,9 @@ export function validate(doc: unknown, pack: Pack): RawIssue[] {
     only('candidates', ['judge']);
     only('mode', ['judge']);
     only('anonymize', ['judge']);
+    only('blind', ['parallel']);
+    only('command', ['run']);
+    only('timeout_sec', ['run']);
     only('action', ['deliver']);
     only('requires', ['deliver']);
 
@@ -236,6 +254,8 @@ export function validate(doc: unknown, pack: Pack): RawIssue[] {
     else if (!(out in pack.types)) err([...at, 'output', 'type'], `没有产物类型 ${out}`);
     else if (kind === 'execute' && out !== 'changeset') err([...at, 'output', 'type'], 'execute 的输出类型必须是 changeset');
     else if (kind !== 'execute' && out === 'changeset') err([...at, 'output', 'type'], '只有 execute 能产出 changeset');
+    else if (kind === 'run' && out !== 'check') err([...at, 'output', 'type'], 'run 的输出类型必须是 check');
+    else if (kind !== 'run' && out === 'check') err([...at, 'output', 'type'], '只有 run 能产出 check');
     else if (kind === 'verify' && out !== 'findings') err([...at, 'output', 'type'], 'verify 的输出类型必须是 findings');
 
     if (kind === 'judge') {
@@ -244,10 +264,10 @@ export function validate(doc: unknown, pack: Pack): RawIssue[] {
         if (seen.get(c)!.spec.kind !== 'parallel') err([...at, 'candidates'], `candidates 要指向一块 parallel 积木，${c} 不是`);
         else if (isStr(out) && typeOf(c) !== out) err([...at, 'output', 'type'], `judge 的输出类型（${out}）要和候选的类型（${typeOf(c)}）一致`);
       }
-      if (n.mode !== 'merge') err([...at, 'mode'], n.mode === 'pick' ? 'mode: pick 要到 M2b 才支持，目前只能写 merge' : 'judge 的 mode 目前只能写 merge');
-      if (n.anonymize === false) err([...at, 'anonymize'], '关闭匿名要到 M2b 才支持');
+      if (n.mode !== 'merge') err([...at, 'mode'], n.mode === 'pick' ? 'mode: pick 还不支持，目前只能写 merge' : 'judge 的 mode 目前只能写 merge');
+      if (n.anonymize === false) err([...at, 'anonymize'], '关闭匿名还不支持');
     }
-    if (kind === 'verify' && !inputs.some((r) => typeOf(r) === 'changeset')) err([...at, 'inputs'], 'verify 的输入里要有一份改动集（execute 的产出）');
+    if ((kind === 'verify' || kind === 'run') && !inputs.some((r) => typeOf(r) === 'changeset')) err([...at, 'inputs'], `${kind} 的输入里要有一份改动集（execute 的产出）`);
     if (kind === 'deliver') {
       if (n.action !== 'merge') err([...at, 'action'], 'deliver 的 action 目前只能写 merge');
       if (inputs.length !== 1 || typeOf(inputs[0]) !== 'changeset') err([...at, 'inputs'], 'deliver 的输入必须是恰好一份改动集（execute 的产出）');
@@ -256,7 +276,7 @@ export function validate(doc: unknown, pack: Pack): RawIssue[] {
         const ids = isStr(r) ? untilRefs(r) : null;
         if (!ids || ids.length !== 1) return err([...at, 'requires', k], 'requires 里每一项写成 <积木编号>.passed');
         const ok = checkRef(ids[0], s, [...at, 'requires', k]);
-        if (ok && seen.get(ok)!.spec.kind !== 'verify') err([...at, 'requires', k], `${ok} 不是 verify 积木，没有 passed`);
+        if (ok && !hasPassed(seen.get(ok)!.spec.kind)) err([...at, 'requires', k], `${ok} 不是 verify 或 run 积木，没有 passed`);
       });
       if (s.index !== seen.size - 1) err([...at, 'kind'], 'deliver 只能放在最后');
       if (s.loops.length) err([...at, 'kind'], 'deliver 不能放在循环里');
@@ -265,7 +285,7 @@ export function validate(doc: unknown, pack: Pack): RawIssue[] {
   if ([...seen.values()].filter((s) => s.spec.kind === 'deliver').length > 1) err(['stages'], 'deliver 最多只能有一个');
   // 多块 execute 共用一个工作区时谁接着谁的改动还没定义，先不允许
   const execs = [...seen.values()].filter((s) => s.spec.kind === 'execute');
-  if (execs.length > 1) err([...execs[1].at, 'kind'], '一份模板里目前只能有一块 execute，多块要到 M2b 才支持');
+  if (execs.length > 1) err([...execs[1].at, 'kind'], '一份模板里目前只能有一块 execute，多块还不支持');
 
   // 循环：退出条件和打回去向都必须在循环体内
   for (const l of loops) {
@@ -274,16 +294,16 @@ export function validate(doc: unknown, pack: Pack): RawIssue[] {
     if (!ids) err([...l.at, 'until'], 'until 写成 <积木编号>.passed，多个用 and 连接');
     else for (const id of ids) {
       if (!l.body.includes(id)) err([...l.at, 'until'], seen.has(id) ? `until 里的 ${id} 不在这个循环里` : `引用了不存在的积木 ${id}`);
-      else if (seen.get(id)!.spec.kind !== 'verify') err([...l.at, 'until'], `${id} 不是 verify 积木，没有 passed`);
+      else if (!hasPassed(seen.get(id)!.spec.kind)) err([...l.at, 'until'], `${id} 不是 verify 或 run 积木，没有 passed`);
     }
     const fb = n.feedback;
     if (!isObj(fb) || !Array.isArray(fb.from) || fb.from.length === 0 || !isStr(fb.to)) {
-      err([...l.at, 'feedback'], '循环要写 feedback: { from: [复核积木…], to: 执行积木 }');
+      err([...l.at, 'feedback'], '循环要写 feedback: { from: [复核或跑命令的积木…], to: 执行积木 }');
       continue;
     }
     fb.from.forEach((id: any, k: number) => {
       if (!l.body.includes(id)) err([...l.at, 'feedback', 'from', k], seen.has(id) ? `${id} 不在这个循环里` : `引用了不存在的积木 ${id}`);
-      else if (seen.get(id)!.spec.kind !== 'verify') err([...l.at, 'feedback', 'from', k], `${id} 不是 verify 积木，没有问题清单`);
+      else if (!hasPassed(seen.get(id)!.spec.kind)) err([...l.at, 'feedback', 'from', k], `${id} 不是 verify 或 run 积木，没有问题清单`);
     });
     if (!l.body.includes(fb.to)) err([...l.at, 'feedback', 'to'], seen.has(fb.to) ? `${fb.to} 不在这个循环里` : `引用了不存在的积木 ${fb.to}`);
     else if (seen.get(fb.to)!.spec.kind !== 'execute') err([...l.at, 'feedback', 'to'], `${fb.to} 不是 execute 积木，不能接收待修复问题`);

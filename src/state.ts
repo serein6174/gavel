@@ -20,6 +20,8 @@ export interface Attempt {
   outputs: Record<string, { file: string; hash: string }>;
   sessionId?: string;
   costUsd?: number;
+  // 这次尝试自己的备注，如并行积木里哪份产出是哪个角色出的
+  meta?: Record<string, unknown>;
   startedAt: string;
   endedAt?: string;
 }
@@ -38,7 +40,8 @@ export interface NodeState {
   data: Record<string, unknown>;
 }
 
-export interface Decision { at: string; stage: string; action: string; note?: string }
+// reason：推翻、否掉、忽略意见时你选的原因；auto：这一步没有叫你，是按规则自动定的
+export interface Decision { at: string; stage: string; action: string; note?: string; reason?: string; auto?: boolean }
 
 export interface RunV2 {
   v: 2;
@@ -53,6 +56,9 @@ export interface RunV2 {
   loops: Record<string, { iter: number }>;
   done: boolean;
   costUsd: number;
+  // 花费上限（美元）和每次追加的额度；没有就不限
+  budgetUsd?: number;
+  budgetStep?: number;
   decisions: Decision[];
 }
 
@@ -213,8 +219,8 @@ export function markInterrupted(run: RunV2): string[] {
   return hit;
 }
 
-export function newRun(init: Pick<RunV2, 'id' | 'params' | 'workspace' | 'templateId' | 'templateHash' | 'roles'>, t: Template): RunV2 {
-  const run: RunV2 = { v: 2, ...init, nodes: {}, loops: {}, done: false, costUsd: 0, decisions: [] };
+export function newRun(init: Pick<RunV2, 'id' | 'params' | 'workspace' | 'templateId' | 'templateHash' | 'roles'> & { budgetUsd?: number }, t: Template): RunV2 {
+  const run: RunV2 = { v: 2, ...init, budgetStep: init.budgetUsd, nodes: {}, loops: {}, done: false, costUsd: 0, decisions: [] };
   for (const s of order(t)) nodeOf(run, s.id);
   for (const l of allLoops(t)) iterOf(run, l.loop);
   return run;
@@ -274,9 +280,9 @@ export async function appendEvent(id: string, ev: { type: 'attempt-start' | 'att
   await appendFile(join(runDir(id), 'events.jsonl'), JSON.stringify({ at: new Date().toISOString(), ...ev }) + '\n');
 }
 
-export async function recordDecision(run: RunV2, stage: string, action: string, note?: string): Promise<void> {
-  run.decisions.push({ at: new Date().toISOString(), stage, action, note });
-  await appendEvent(run.id, { type: 'decision', stage, action, note });
+export async function recordDecision(run: RunV2, stage: string, action: string, note?: string, extra: { reason?: string; auto?: boolean } = {}): Promise<void> {
+  run.decisions.push({ at: new Date().toISOString(), stage, action, note, ...extra });
+  await appendEvent(run.id, { type: 'decision', stage, action, note, ...extra });
   await saveRun(run);
 }
 

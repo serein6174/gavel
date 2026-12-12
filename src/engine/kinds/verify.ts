@@ -2,29 +2,18 @@
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { renderPrompt } from '../../packs/types.ts';
-import { attemptDir, finalAttempt, iterOf, outputFile } from '../../state.ts';
-import type { LoopSpec, StageSpec } from '../../template/types.ts';
-import { loopsOf } from '../../template/validate.ts';
-import { agent, ask, decide, goBack, inputVars, pending, promptText, read, stageById, typeOf, type Ctx, type KindHandler } from '../ctx.ts';
-
-// 这块复核的问题清单会交给哪个循环（由内到外找第一个把它列在 feedback.from 里的）
-export function feedbackLoop(ctx: Ctx, stage: StageSpec): LoopSpec | undefined {
-  return loopsOf(ctx.t, stage.id).findLast((l) => l.feedback.from.includes(stage.id));
-}
+import { attemptDir, iterOf, outputFile } from '../../state.ts';
+import { agent, alignWorkspace, ask, decide, feedbackLoop, goBack, inputVars, pending, promptText, read, restoreWorkspace, stageById, typeOf, type KindHandler } from '../ctx.ts';
 
 export const verify: KindHandler = {
   subtitle: () => '1 个模型：逐项审查，向我汇报',
 
   async produce(ctx, stage, a) {
-    const { run, ws, desk } = ctx;
+    const { run, ws } = ctx;
     const type = typeOf(ctx, stage);
     const dir = attemptDir(run.id, stage.id, a.n);
     const canRun = stage.access === 'read+run';
-    await ws.ensure();
-    // 工作区对齐到要复核的那个版本：上次复核被打断留下的文件或提交不能混进来
-    const change = stage.inputs.map((r) => finalAttempt(run, r)).find((x) => x && /^[0-9a-f]{40}$/.test(x.outputs.main?.hash ?? ''));
-    if (change && (!(await ws.isClean()) || (await ws.head()) !== change.outputs.main.hash)) await ws.resetTo(change.outputs.main.hash);
-    const head = await ws.head();
+    const head = await alignWorkspace(ctx, stage);
     const vars = { ...(await inputVars(ctx, stage)), base: ws.ref.baseSha };
     const r = await agent(ctx, stage, a, `verify-${a.n}`, stage.role!, {
       // 要能跑测试就得给写权限；跑完把它留下的任何痕迹清掉
@@ -34,10 +23,7 @@ export const verify: KindHandler = {
       prompt: renderPrompt(promptText(ctx, stage.prompt!), vars),
       schema: type.schema,
     });
-    if (canRun && (!(await ws.isClean()) || (await ws.head()) !== head)) {
-      desk.notice(run, 'warn', `${stage.name}过程中工作区被改动，已还原`);
-      await ws.resetTo(head);
-    }
+    if (canRun) await restoreWorkspace(ctx, stage, head);
     const json = join(dir, type.file);
     const report = join(dir, type.file.replace(/\.json$/, '.md'));
     await writeFile(json, JSON.stringify(r.structured, null, 2));
@@ -59,7 +45,9 @@ export const verify: KindHandler = {
         artifacts: [{ kind: 'verify', label: type.label, json, md: outputFile(ctx.run, a, 'report') }],
         issues: v.issues,
         actions: [
-          { key: 'y', label: v.verdict === 'pass' ? '接受' : `仍然接受（忽略${stage.name}意见）` },
+          v.verdict === 'pass'
+          ? { key: 'y', label: '接受' }
+          : { key: 'y', label: `仍然接受（忽略${stage.name}意见）`, reasons: ['问题不成立', '问题太小，不值得修', '之后再修', '其他'] },
           ...(target ? [{
             key: 'f',
             label: `带问题打回${target.name}修复${rounds >= loop!.max ? `（已循环 ${rounds} 轮）` : ''}`,
@@ -68,7 +56,7 @@ export const verify: KindHandler = {
           }] : []),
         ],
       });
-      if (ans.key === 'y') { await decide(ctx, stage, 'accept'); return { type: 'passed', value: true }; }
+      if (ans.key === 'y') { await decide(ctx, stage, 'accept', undefined, ans.reason); return { type: 'passed', value: true }; }
       if (ans.key === 'f') {
         const picked: string[] = ans.issues ?? v.issues;
         const feedback = [...picked.map((x, i) => `${i + 1}. ${x}`), ans.text?.trim() && `补充：${ans.text}`].filter(Boolean).join('\n');
@@ -79,5 +67,14 @@ export const verify: KindHandler = {
       }
       return goBack(ctx, stage, ans);
     }
+  },
+
+  async auto(ctx, stage) {
+    const v = JSON.parse(await read(outputFile(ctx.run, pending(ctx, stage), 'main')));
+    if (v.verdict === 'pass') return { outcome: { type: 'passed', value: true } };
+    const issues: string[] = v.issues ?? [];
+    const feedback = issues.length ? issues.map((x, i) => `${i + 1}. ${x}`).join('\n') : String(v.summary ?? '复核没有通过');
+    // 不在循环里就没处打回，只能叫人
+    return { outcome: { type: 'passed', value: false, feedback }, issue: `${stage.name}没有通过：${v.summary ?? ''}`, must: !feedbackLoop(ctx, stage) };
   },
 };

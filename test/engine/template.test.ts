@@ -14,7 +14,7 @@ import { checkBindings, loopsOf, order, resolveRoles } from '../../src/template/
 const names = (xs: string[]) => Object.fromEntries(xs.map((x) => [x, '']));
 const stubPack: Pack = {
   name: 'stub',
-  types: Object.fromEntries(['text', 'brief', 'plan', 'scores', 'changeset', 'findings'].map((t) => [t, { label: t, file: `${t}.md`, view: 'markdown' as const }])),
+  types: Object.fromEntries(['text', 'brief', 'plan', 'scores', 'changeset', 'findings', 'check'].map((t) => [t, { label: t, file: `${t}.md`, view: 'markdown' as const }])),
   prompts: names(['brief-system', 'brief-finalize', 'plan-system', 'plan', 'judge-system', 'judge-merge', 'execute-system', 'execute', 'fix', 'verify-system', 'verify', 'execute-from-request', 'verify-from-request']),
   judge: { schema: () => ({}), render: () => '', final: () => '' },
 };
@@ -63,13 +63,29 @@ test('三规划者夹具通过校验', async () => {
   assert.deepEqual(order(t).map((s) => s.id), ['plan', 'review', 'exec', 'verify', 'merge']);
 });
 
+// 一块跑测试的积木，插在主笔和复核之间
+const RUN = `      - id: tests
+        name: 跑测试
+        kind: run
+        command: npm test
+        inputs: [exec]
+        output: { type: check }
+        gate: auto
+
+`;
+
 const BAD: [string, (t: string) => string, string, string?][] = [
   ['引用不存在的积木', (t) => t.replace('candidates: plan', 'candidates: planx'), '引用了不存在的积木 planx', 'candidates: planx'],
   ['角色没定义', (t) => t.replace('roles: [judge]', 'roles: [judge2]'), '角色 judge2 没有定义', 'roles: [judge2]'],
   ['judge 输出类型和候选不一致', (t) => t.replace('prompt: builtin:judge-merge\n    output: { type: plan }', 'prompt: builtin:judge-merge\n    output: { type: brief }'), 'judge 的输出类型'],
   ['引用排在后面的积木', (t) => t.replace('inputs: [brief]\n    system: builtin:plan-system', 'inputs: [review]\n    system: builtin:plan-system'), '只能引用排在它前面的积木', 'inputs: [review]'],
-  ['M2b 的 gate', (t) => t.replace('output: { type: brief }\n    gate: always', 'output: { type: brief }\n    gate: auto'), 'M2b 才支持', 'gate: auto'],
-  ['M2b 的字段', (t) => t.replace('stages:\n', 'limits: { budget_usd: 20 }\n\nstages:\n'), 'M2b 才支持', 'limits:'],
+  ['gate 写错', (t) => t.replace('output: { type: brief }\n    gate: always', 'output: { type: brief }\n    gate: sometimes'), 'gate 只能写 always、on-issue 或 auto', 'gate: sometimes'],
+  ['交付不能自动', (t) => t.replace('action: merge\n    gate: always', 'action: merge\n    gate: auto'), '交付这一步永远要你拍板'],
+  ['还没实现的字段', (t) => t.replace('kind: chat', 'kind: chat\n    when: plan.passed'), '还不支持', 'when: plan.passed'],
+  ['预算写错', (t) => t.replace('stages:\n', 'limits: { budget_usd: -1 }\n\nstages:\n'), 'budget_usd 应该是大于 0 的数字'],
+  ['run 缺命令', (t) => t.replace('      - id: verify\n', RUN.replace('        command: npm test\n', '') + '      - id: verify\n'), 'run 缺少要执行的命令'],
+  ['run 用了不存在的参数', (t) => t.replace('      - id: verify\n', RUN.replace('npm test', '${params.cmd}') + '      - id: verify\n'), '命令里用了不存在的参数 cmd'],
+  ['run 带了角色', (t) => t.replace('      - id: verify\n', RUN.replace('        kind: run\n', '        kind: run\n        role: author\n') + '      - id: verify\n'), 'run 不需要角色'],
   ['未知字段', (t) => t.replace('kind: chat', 'kind: chat\n    colour: red'), '未知字段 colour', 'colour: red'],
   ['编号重复', (t) => t.replace('- id: review', '- id: plan'), '编号 plan 重复了'],
   ['打回去向不在循环里', (t) => t.replace('to: exec }', 'to: plan }'), 'plan 不在这个循环里'],
@@ -78,7 +94,6 @@ const BAD: [string, (t: string) => string, string, string?][] = [
   ['没有这个内置提示词', (t) => t.replace('prompt: builtin:plan\n', 'prompt: builtin:nope\n'), '没有内置提示词 nope'],
   ['两块 execute', (t) => t.replace('      - id: verify\n', '      - id: exec2\n        name: 再改\n        kind: execute\n        role: author\n        access: write\n        inputs: [exec]\n        prompt: builtin:execute\n        fix: builtin:fix\n        output: { type: changeset }\n        gate: always\n\n      - id: verify\n'), '目前只能有一块 execute'],
   ['别的积木冒充改动集', (t) => t.replace('system: builtin:brief-system\n    finalize: builtin:brief-finalize\n    output: { type: brief }', 'system: builtin:brief-system\n    finalize: builtin:brief-finalize\n    output: { type: changeset }'), '只有 execute 能产出 changeset'],
-  ['多余的参数', (t) => t.replace('  request: { type: text, label: 需求 }\n', '  request: { type: text, label: 需求 }\n  extra: { type: text }\n'), '目前只支持 request 这一个参数'],
   ['deliver 不在最后', (t) => t.replace(/  - id: merge[\s\S]*$/, '').replace('  - id: plan\n', '  - id: merge\n    name: 合并\n    kind: deliver\n    inputs: [brief]\n    action: merge\n    gate: always\n\n  - id: plan\n'), 'deliver 只能放在最后'],
 ];
 
@@ -134,4 +149,19 @@ test('提示词里用了这块积木没有的变量：加载时就拦住', async
   const dir = variant((t) => t.replace('prompt: builtin:execute\n', 'prompt: builtin:judge-merge\n'));
   const wrong = await (async () => { try { await loadTemplate(dir, pack); } catch (e) { return (e as TemplateError).issues; } return []; })();
   assert.ok(wrong.some((i) => /\{\{candidates\}\}/.test(i.message)));
+});
+
+test('跑命令、自动档、预算、额外参数：能通过校验', async () => {
+  const dir = variant((t) => t
+    .replace('  request: { type: text, label: 需求 }\n', '  request: { type: text, label: 需求 }\n  test_command: { type: text, label: 测试命令, default: "npm test" }\n')
+    .replace('stages:\n', 'limits: { budget_usd: 5 }\n\nstages:\n')
+    .replace('      - id: verify\n', RUN.replace('npm test', '${params.test_command}') + '      - id: verify\n')
+    .replace('until: verify.passed', 'until: tests.passed and verify.passed')
+    .replace('from: [verify]', 'from: [tests, verify]')
+    .replace('output: { type: findings }\n        gate: always', 'output: { type: findings }\n        gate: on-issue')
+    .replace('roles: [planner_a, planner_b]', 'roles: [planner_a, planner_b]\n    blind: false'));
+  const t = await loadTemplate(dir, stubPack);
+  assert.deepEqual(order(t).map((s) => s.id), ['brief', 'plan', 'review', 'exec', 'tests', 'verify', 'merge']);
+  assert.equal(t.limits?.budget_usd, 5);
+  assert.equal(t.params.test_command.default, 'npm test');
 });

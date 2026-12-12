@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Artifact } from '../desk.ts';
 import { codePack } from '../packs/code/index.ts';
+import { authorOf, blind } from './kinds/parallel.ts';
 import { currentAttempt, finalAttempt, isValid, nextStage, outputFile, templateDirOf, type RunV2 } from '../state.ts';
 import { runDir } from '../store.ts';
 import { loadTemplate } from '../template/load.ts';
@@ -29,6 +30,7 @@ export const runTemplate = (run: RunV2): Promise<Template> => loadTemplate(templ
 function desc(s: StageSpec): string {
   if (s.kind === 'chat') return '我 + 1 个模型';
   if (s.kind === 'deliver') return '你来决定';
+  if (s.kind === 'run') return '执行命令';
   return `${s.roles?.length ?? 1} 个模型`;
 }
 
@@ -41,7 +43,7 @@ export function stageViews(run: RunV2, t: Template): StageView[] {
     else if (currentAttempt(run, t, s.id)) status = 'awaiting';
     else if (node?.final !== undefined) status = 'stale';
     const human = s.kind === 'chat' || s.kind === 'deliver';
-    const models = s.kind === 'deliver' ? 0 : (s.roles?.length ?? 1);
+    const models = s.kind === 'deliver' || s.kind === 'run' ? 0 : (s.roles?.length ?? 1);
     return { id: s.id, name: s.name, kind: s.kind, desc: desc(s), models, human, status };
   });
 }
@@ -66,7 +68,8 @@ export function stageArtifacts(run: RunV2, t: Template, stageId: string): { arti
       list = [md(type.label, f('main')), md('对话记录', join(runDir(run.id), 'stages', s.id, 'chat.md'))];
       break;
     case 'parallel':
-      list = Object.keys(a.outputs).sort().map((k) => md(`${type.label} ${k}（${run.roles[s.roles![k.charCodeAt(0) - 65]]}）`, f(k)));
+      // 匿名的并行积木，定稿之前不显示是谁出的
+      list = Object.keys(a.outputs).sort().map((k) => md(blind(s) && !isValid(run, t, s.id) ? `${type.label} ${k}` : `${type.label} ${k}（${run.roles[authorOf(s, a, k)]}）`, f(k)));
       break;
     case 'judge':
       list = [

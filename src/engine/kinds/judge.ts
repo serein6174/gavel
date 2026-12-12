@@ -11,6 +11,8 @@ import { letters } from './parallel.ts';
 // 匿名名字，以及它们在评分表里的字段名
 const NAMES = ['甲', '乙', '丙', '丁', '戊', '己', '庚', '辛'];
 const KEYS = ['jia', 'yi', 'bing', 'ding', 'wu', 'ji', 'geng', 'xin'];
+// 推翻或要求重评时可以顺手点的原因
+const REASONS = ['漏了关键点', '合并得不好', '更喜欢另一份的思路', '其他'];
 
 // 还留着的候选（被否掉的不算）
 function candidates(ctx: Ctx, stage: StageSpec) {
@@ -96,8 +98,8 @@ export const judge: KindHandler = {
           { key: 'y', label: `通过定稿，交给${nextName(ctx, stage)}` },
           { key: 'e', label: `编辑定稿${type.label}`, input: 'edit', editPath: draft },
           ...(compared ? [
-            ...c.left.map((k) => ({ key: `u${k.toLowerCase()}`, label: `推翻${stage.name}：直接用${type.label} ${k} 原文` })),
-            { key: 'r', label: `附意见，重新${stage.name}`, input: 'text' as const, inputPrompt: `给${stage.name}的意见` },
+            ...c.left.map((k) => ({ key: `u${k.toLowerCase()}`, label: `推翻${stage.name}：直接用${type.label} ${k} 原文`, reasons: REASONS })),
+            { key: 'r', label: `附意见，重新${stage.name}`, input: 'text' as const, inputPrompt: `给${stage.name}的意见`, reasons: REASONS },
           ] : []),
         ],
       });
@@ -110,12 +112,23 @@ export const judge: KindHandler = {
       if (/^u[a-z]$/.test(ans.key)) {
         const k = ans.key.slice(1).toUpperCase();
         await humanAttempt(ctx, stage, a, { set: { main: await read(outputFile(ctx.run, c.a, k)) } });
-        await decide(ctx, stage, `override-${k}`);
+        await decide(ctx, stage, `override-${k}`, undefined, ans.reason);
         ctx.desk.notice(ctx.run, 'warn', `定稿已替换为${type.label} ${k} 原文`);
         continue;
       }
-      if (ans.key === 'r') { await decide(ctx, stage, 'redo', ans.text); return { type: 'redo', feedback: ans.text }; }
+      if (ans.key === 'r') { await decide(ctx, stage, 'redo', ans.text, ans.reason); return { type: 'redo', feedback: ans.text }; }
       return goBack(ctx, stage, ans);
     }
+  },
+
+  async auto(ctx, stage) {
+    const a = pending(ctx, stage);
+    if (!('scores' in a.outputs)) return { outcome: { type: 'final' } };
+    // 几份总分一样，说明评委也拿不准，值得你看一眼
+    const data = JSON.parse(await read(outputFile(ctx.run, a, 'scores')));
+    const totals = KEYS.filter((k) => data.scores?.some((s: any) => k in s)).map((k) => data.scores.reduce((sum: number, s: any) => sum + Number(s[k] ?? 0), 0));
+    const top = Math.max(...totals);
+    const tie = totals.filter((x) => x === top).length > 1;
+    return { outcome: { type: 'final' }, issue: tie ? `${stage.name}给出的最高总分有并列（${totals.join(' / ')}）` : undefined };
   },
 };

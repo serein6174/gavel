@@ -1,4 +1,5 @@
 // 工作区：积木干活的那个可写、可回退的目录。引擎只认这个接口，不直接碰 git。
+import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import * as g from './git.ts';
@@ -32,6 +33,8 @@ export interface Workspace {
   targetLabel(): Promise<string>;
   // 交付动作的说明，显示在按钮上
   deliverHint(): string;
+  // 在工作区里执行一条命令，返回退出码和输出（标准输出和错误输出合在一起）。超时算失败，退出码 124
+  exec(command: string, timeoutMs: number): Promise<{ code: number; output: string }>;
   // 只读的积木在哪看内容；要写、要跑命令的积木在哪干活
   sourcePath(): string;
   workPath(): string;
@@ -62,6 +65,23 @@ class GitWorkspace implements Workspace {
   deliverHint() { return `git merge --no-ff ${this.ref.branch}`; }
   sourcePath() { return this.ref.repo; }
   workPath() { return this.ref.path; }
+  exec(command: string, timeoutMs: number): Promise<{ code: number; output: string }> {
+    return new Promise((resolve) => {
+      const child = spawn('sh', ['-c', command], { cwd: this.ref.path, stdio: ['ignore', 'pipe', 'pipe'] });
+      let output = '';
+      // 输出太长只留末尾，够看失败原因就行
+      const add = (d: Buffer) => { output = (output + d.toString()).slice(-200_000); };
+      child.stdout.on('data', add);
+      child.stderr.on('data', add);
+      let timedOut = false;
+      const timer = setTimeout(() => { timedOut = true; child.kill('SIGKILL'); }, timeoutMs);
+      child.on('error', (e) => { clearTimeout(timer); resolve({ code: 127, output: `${output}\n${e.message}` }); });
+      child.on('close', (code) => {
+        clearTimeout(timer);
+        resolve(timedOut ? { code: 124, output: `${output}\n（超过 ${Math.round(timeoutMs / 1000)} 秒，已终止）` } : { code: code ?? 1, output });
+      });
+    });
+  }
   describe() { return `工作区：${this.ref.path}（分支 ${this.ref.branch}）`; }
   cleanupHint() { return `可清理工作区：git worktree remove ${this.ref.path}`; }
 

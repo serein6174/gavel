@@ -11,8 +11,8 @@ import {
   type Attempt, type RunV2,
 } from '../state.ts';
 import { runDir } from '../store.ts';
-import type { StageSpec, Template } from '../template/types.ts';
-import { order } from '../template/validate.ts';
+import type { LoopSpec, StageSpec, Template } from '../template/types.ts';
+import { loopsOf, order } from '../template/validate.ts';
 import type { Workspace } from '../workspace.ts';
 
 export interface Ctx {
@@ -21,7 +21,15 @@ export interface Ctx {
   pack: Pack;
   desk: Desk;
   ws: Workspace;
+  // 这一步本来可以不叫人，驱动循环在这里写明为什么还是叫了；卡片会带上
+  why?: string;
 }
+
+// 不出卡片时按规则直接得出的结果。issue：有什么状况（on-issue 档会因此叫人）；must：无论哪一档都得叫人
+export interface AutoResult { outcome: Outcome; issue?: string; must?: boolean }
+
+// 用户选择先停下（比如不同意执行某条命令）：这次运行暂停，之后可以继续
+export class Pause extends Error {}
 
 // 拍板的结果，由驱动循环统一处理
 export type Outcome =
@@ -46,6 +54,8 @@ export interface KindHandler {
   subtitle(ctx: Ctx, stage: StageSpec): string;
   produce(ctx: Ctx, stage: StageSpec, a: Attempt): Promise<Produced>;
   gate(ctx: Ctx, stage: StageSpec): Promise<Outcome>;
+  // gate 不是 always 时用：不问人，按规则给出结果。没有这个方法的积木（交付）永远要拍板
+  auto?(ctx: Ctx, stage: StageSpec): Promise<AutoResult>;
 }
 
 const COUNT = ['零', '一', '两', '三', '四', '五', '六', '七', '八', '九'];
@@ -109,6 +119,8 @@ async function inputOf(ctx: Ctx, ref: string): Promise<{ label: string; text: st
       return { label: `${src.name}的执行日志`, text: await read(outputFile(ctx.run, a, 'log')) };
     case 'verify':
       return { label: type.label, text: await read(outputFile(ctx.run, a, 'report')) };
+    case 'run':
+      return { label: `${src.name}的结果`, text: await read(outputFile(ctx.run, a, 'report')) };
     case 'judge':
       return { label: `定稿${type.label}`, text: await read(outputFile(ctx.run, a, 'main')) };
     case 'parallel': {
@@ -154,6 +166,7 @@ export async function humanAttempt(ctx: Ctx, stage: StageSpec, base: Attempt, ch
     // 没改过的输出沿用原来的哈希（改动集的哈希是提交号，不能按文件内容重算）
     outputs[name] = change.set && name in change.set ? to : { file: to, hash: o.hash };
   }
+  a.meta = base.meta;
   await finishAttempt(ctx.run, stage.id, a.n, outputs);
   await save(ctx);
   return a;
@@ -185,6 +198,7 @@ export async function ask(ctx: Ctx, stage: StageSpec, card: Omit<DecisionCard, '
   const back = withBack && before.length > 0;
   return ctx.desk.decide(ctx.run, {
     ...card,
+    ...(ctx.why ? { why: ctx.why } : {}),
     stage: stage.id,
     actions: back ? [...card.actions, backAction()] : card.actions,
     ...(back ? { backTo: before.map((s) => s.id), stageNames: Object.fromEntries(before.map((s) => [s.id, s.name])) } : {}),
@@ -197,4 +211,25 @@ export async function goBack(ctx: Ctx, stage: StageSpec, a: Answer): Promise<Out
   return { type: 'back', to: a.stage! };
 }
 
-export const decide = (ctx: Ctx, stage: StageSpec, action: string, note?: string) => recordDecision(ctx.run, stage.id, action, note);
+export const decide = (ctx: Ctx, stage: StageSpec, action: string, note?: string, reason?: string) =>
+  recordDecision(ctx.run, stage.id, action, note, reason ? { reason } : {});
+
+// 这块积木的结论会交给哪个循环去打回（由内到外找第一个把它列在 feedback.from 里的）
+export function feedbackLoop(ctx: Ctx, stage: StageSpec): LoopSpec | undefined {
+  return loopsOf(ctx.t, stage.id).findLast((l) => l.feedback.from.includes(stage.id));
+}
+
+// 工作区对齐到输入里那份改动集的版本：上次被打断留下的文件或提交不能混进来。返回对齐后的版本号
+export async function alignWorkspace(ctx: Ctx, stage: StageSpec): Promise<string> {
+  await ctx.ws.ensure();
+  const change = stage.inputs.map((r) => finalAttempt(ctx.run, r)).find((x) => x && /^[0-9a-f]{40}$/.test(x.outputs.main?.hash ?? ''));
+  if (change && (!(await ctx.ws.isClean()) || (await ctx.ws.head()) !== change.outputs.main.hash)) await ctx.ws.resetTo(change.outputs.main.hash);
+  return ctx.ws.head();
+}
+
+// 只读的积木跑完后，工作区必须和跑之前一样
+export async function restoreWorkspace(ctx: Ctx, stage: StageSpec, head: string): Promise<void> {
+  if ((await ctx.ws.isClean()) && (await ctx.ws.head()) === head) return;
+  ctx.desk.notice(ctx.run, 'warn', `${stage.name}过程中工作区被改动，已还原`);
+  await ctx.ws.resetTo(head);
+}

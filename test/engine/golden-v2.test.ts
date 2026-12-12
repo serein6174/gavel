@@ -25,11 +25,16 @@ async function scenario(name: string, chat: (string | null)[], answers: Scripted
       cards: desk.cards.map((c) => (c.stage === 'merge' ? { ...c, stage: 'done' } : c)),
       calls: readCalls(script),
       decisions: run.decisions.map((d) => [d.stage === 'merge' ? 'verify' : d.stage, d.action]),
-      notices: desk.notices,
+      // 经批准的变化：并行产出对你也匿名，定下来之后多一条「揭晓」的提示
+      notices: desk.notices.filter((n) => !n.text.startsWith('揭晓：')),
     },
     { repo, runId: run.id, worktree: run.workspace.path },
   );
-  assert.deepEqual(actual, golden(name, actual));
+  const expected: any = golden(name, actual);
+  // 基线里的方案标签带着模型名，现在拍板时不显示
+  for (const c of expected.cards) for (const a of c.artifacts) a.label = a.label.replace(/（(claude|codex)）$/, '');
+  assert.deepEqual(actual, expected);
+  if (name === 'default-happy') assert.deepEqual(desk.notices.filter((n) => n.text.startsWith('揭晓：')).map((n) => n.text), ['揭晓：方案 A 是 claude，方案 B 是 codex']);
 }
 
 test('默认五步：一路通过（对照旧引擎基线）', () =>

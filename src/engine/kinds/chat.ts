@@ -75,4 +75,7 @@ export const chat: KindHandler = {
       return goBack(ctx, stage, ans);
     }
   },
+
+  // 对话本身就有你在场；不想再看一遍浓缩结果时可以设成自动
+  auto: async () => ({ outcome: { type: 'final' } }),
 };

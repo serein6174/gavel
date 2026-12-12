@@ -22,11 +22,15 @@ export interface Action {
   inputPrompt?: string;
   editPath?: string;
   danger?: boolean;
+  // 选这个动作时可以顺手点一个原因（可跳过），留给以后的统计
+  reasons?: string[];
 }
 
 export interface DecisionCard {
   stage: CardStage;
   title: string;
+  // 这一步本来可以不叫你，这里说明为什么还是叫了
+  why?: string;
   // 终端直接打印的摘要；界面可作为卡片说明
   summary?: string;
   artifacts: Artifact[];
@@ -45,6 +49,8 @@ export interface Answer {
   text?: string;
   issues?: string[];
   stage?: string;
+  // 从动作的 reasons 里选的原因
+  reason?: string;
 }
 
 export interface ProgressEvent {

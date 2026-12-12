@@ -35,6 +35,7 @@ async function checkPromptVars(raw: { stages: Template['stages'] }, dir: string,
   const walk = async (nodes: Template['stages'], at: At) => {
     for (const [i, n] of nodes.entries()) {
       if (isLoop(n)) { await walk(n.stages, [...at, i, 'stages']); continue; }
+      if (n.kind === 'run' || n.kind === 'deliver') continue;
       for (const slot of ['system', 'prompt', 'finalize', 'fix'] as const) {
         const ref = n[slot];
         if (!ref) continue;
@@ -84,7 +85,7 @@ export async function loadTemplate(dir: string, pack: Pack): Promise<Template> {
   for (const f of promptFiles(raw)) h.update(`\n--- ${f}\n`).update(await readFile(join(dir, f), 'utf8'));
   return {
     ...raw,
-    params: raw.params ?? {},
+    params: raw.params ?? { request: { type: 'text' } },
     constraints: raw.constraints ?? [],
     id: basename(dir),
     dir,

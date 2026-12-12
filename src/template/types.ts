@@ -1,7 +1,10 @@
 // 流程模板的数据结构。模板描述有哪些积木、谁来做、怎么循环；不含任何本机设置。
 
-export type Kind = 'chat' | 'parallel' | 'judge' | 'execute' | 'verify' | 'deliver';
-export const KINDS: Kind[] = ['chat', 'parallel', 'judge', 'execute', 'verify', 'deliver'];
+export type Kind = 'chat' | 'parallel' | 'judge' | 'execute' | 'verify' | 'run' | 'deliver';
+export const KINDS: Kind[] = ['chat', 'parallel', 'judge', 'execute', 'verify', 'run', 'deliver'];
+
+// always 每次都等你拍板；on-issue 出状况才叫你；auto 不叫你（到循环上限、超预算、出错时仍然会叫）
+export type Gate = 'always' | 'on-issue' | 'auto';
 
 // read+run：只读，但允许跑命令（复核跑测试），跑完由引擎检查并还原工作区
 export type AccessSpec = 'none' | 'read' | 'read+run' | 'write';
@@ -10,7 +13,7 @@ export interface StageSpec {
   id: string;
   name: string;
   kind: Kind;
-  // parallel、judge 用 roles，其余用 role；deliver 都不用
+  // parallel、judge 用 roles，其余用 role；run、deliver 都不用
   role?: string;
   roles?: string[];
   access?: AccessSpec;
@@ -29,10 +32,15 @@ export interface StageSpec {
   // 仅 judge
   mode?: 'merge';
   anonymize?: boolean;
+  // 仅 parallel：拍板时不告诉你哪份是哪个模型出的，定了再揭晓。默认开
+  blind?: boolean;
+  // 仅 run：在工作区里执行的命令，可以用 ${params.<参数名>}；超时秒数默认 600
+  command?: string;
+  timeout_sec?: number;
   // 仅 deliver
   action?: 'merge';
   requires?: string[];
-  gate: 'always';
+  gate: Gate;
 }
 
 export interface LoopSpec {
@@ -65,7 +73,10 @@ export interface Template {
   id: string;
   name: string;
   description?: string;
-  params: Record<string, { type: 'text'; label?: string }>;
+  // 运行参数：request 是需求本身；其他参数要么有默认值，要么新建运行时给
+  params: Record<string, { type: 'text'; label?: string; default?: string }>;
+  // 花费上限（美元）。到了会停下来问你
+  limits?: { budget_usd?: number };
   // 角色：默认用哪个模型，以及给人看的名字
   roles: Record<string, { default: string; label?: string }>;
   constraints: Constraint[];

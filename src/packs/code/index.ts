@@ -131,6 +131,7 @@ export const codePack: Pack = {
     plan: { label: '方案', file: 'plan.md', view: 'markdown' },
     scores: { label: '评审结果', file: 'review.json', view: 'review' },
     changeset: { label: '代码改动', file: 'diff.patch', view: 'diff' },
+    check: { label: '检查结果', file: 'check.json', view: 'markdown' },
     findings: { label: '复核报告', file: 'verify.json', view: 'verify', schema: verifySchema, render: renderVerify },
   },
   prompts,

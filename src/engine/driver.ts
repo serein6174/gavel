@@ -4,26 +4,31 @@ import { cp } from 'node:fs/promises';
 import type { Desk } from '../desk.ts';
 import { codePack } from '../packs/code/index.ts';
 import {
-  beginAttempt, currentAttempt, finalize, finishAttempt, iterOf, lockRun, markInterrupted, newRun, nextStage, nodeOf, redo, reopen, saveRun, templateDirOf,
+  beginAttempt, currentAttempt, finalize, finishAttempt, iterOf, lockRun, markInterrupted, newRun, nextStage, nodeOf, recordDecision, redo, reopen, saveRun, templateDirOf,
   type RunV2,
 } from '../state.ts';
 import { newRunId } from '../store.ts';
 import { loadTemplate, templateDir } from '../template/load.ts';
-import type { Kind } from '../template/types.ts';
+import type { Kind, StageSpec } from '../template/types.ts';
 import { checkBindings, resolveRoles } from '../template/validate.ts';
 import { createGitWorkspace, openWorkspace } from '../workspace.ts';
-import { pending, save, type Ctx, type KindHandler } from './ctx.ts';
+import { ask, decide, feedbackLoop, pending, save, Pause, type AutoResult, type Ctx, type KindHandler, type Outcome } from './ctx.ts';
 import { chat } from './kinds/chat.ts';
 import { deliver } from './kinds/deliver.ts';
 import { execute } from './kinds/execute.ts';
 import { judge } from './kinds/judge.ts';
 import { parallel } from './kinds/parallel.ts';
-import { feedbackLoop, verify } from './kinds/verify.ts';
+import { run as runCommand } from './kinds/run.ts';
+import { verify } from './kinds/verify.ts';
 
-export const handlers: Record<Kind, KindHandler> = { chat, parallel, judge, execute, verify, deliver };
+export const handlers: Record<Kind, KindHandler> = { chat, parallel, judge, execute, verify, run: runCommand, deliver };
 
 // 新建一次运行。前面几步（读模板、查角色、看仓库）都不落盘，任何一步失败都不会留下半个运行。
-export async function createRun(repoArg: string, request: string, templateId = 'default', roles: Record<string, string> = {}): Promise<RunV2> {
+export async function createRun(
+  repoArg: string, request: string, templateId = 'default', roles: Record<string, string> = {},
+  // params：模板里除需求之外的参数；budgetUsd：花费上限，不给就用模板里写的
+  opts: { params?: Record<string, string>; budgetUsd?: number } = {},
+): Promise<RunV2> {
   if (!request.trim()) throw new Error('需求为空');
   const dir = templateDir(templateId);
   if (!dir) throw new Error(`没有名为 ${templateId} 的模板`);
@@ -32,9 +37,19 @@ export async function createRun(repoArg: string, request: string, templateId = '
   const check = checkBindings(t, { ...bound, ...roles });
   if (check.errors.length) throw new Error(check.errors.join('\n'));
 
+  const params: Record<string, string> = {};
+  for (const [k, p] of Object.entries(t.params)) {
+    const v = k === 'request' ? request : (opts.params?.[k] ?? p.default);
+    if (v === undefined) throw new Error(`这个流程需要参数「${p.label ?? k}」（${k}），还没有给`);
+    params[k] = v;
+  }
+  for (const k of Object.keys(opts.params ?? {})) if (!(k in t.params)) throw new Error(`模板里没有参数 ${k}`);
+  params.request = request;
+  const budgetUsd = opts.budgetUsd ?? t.limits?.budget_usd;
+
   const id = newRunId();
   const workspace = await createGitWorkspace(repoArg, id);
-  const run = newRun({ id, params: { request }, workspace, templateId, templateHash: t.hash, roles: bound }, t);
+  const run = newRun({ id, params, workspace, templateId, templateHash: t.hash, roles: bound, budgetUsd }, t);
   // 模板整份拷进运行目录：之后改模板不影响这次运行。先拷模板再存状态，中途被杀也不会留下没有模板的运行
   await cp(dir, templateDirOf(id), { recursive: true });
   await saveRun(run);
@@ -56,14 +71,25 @@ export async function drive(run: RunV2, desk: Desk): Promise<void> {
       desk.enterStage(run, stage.id, h.subtitle(ctx, stage), stage.name);
 
       if (!currentAttempt(run, t, stage.id)) {
+        if (!(await withinBudget(ctx, stage))) return;
         const a = await beginAttempt(run, t, stage.id, stage.role ?? stage.roles?.join('+') ?? 'engine');
         await save(ctx);
-        const out = await h.produce(ctx, stage, a);
+        let out;
+        try {
+          out = await h.produce(ctx, stage, a);
+        } catch (e) {
+          if (!(e instanceof Pause)) throw e;
+          // 你选了先停下：这次尝试作废，运行暂停，之后可以继续
+          a.status = 'interrupted';
+          await save(ctx);
+          desk.notice(run, 'warn', e.message);
+          return;
+        }
         await finishAttempt(run, stage.id, a.n, out.outputs, { sessionId: out.sessionId, costUsd: a.costUsd ?? 0 });
         await save(ctx);
       }
 
-      const o = await h.gate(ctx, stage);
+      const o = await settle(ctx, stage, h);
       switch (o.type) {
         case 'final':
           finalize(run, stage.id, pending(ctx, stage).n);
@@ -99,3 +125,51 @@ export async function drive(run: RunV2, desk: Desk): Promise<void> {
     await release();
   }
 }
+
+// 花费到了上限就停下来问。返回 false 表示你选了先停
+async function withinBudget(ctx: Ctx, stage: StageSpec): Promise<boolean> {
+  const { run } = ctx;
+  if (!run.budgetUsd || run.costUsd < run.budgetUsd) return true;
+  const step = run.budgetStep ?? run.budgetUsd;
+  const ans = await ask(ctx, stage, {
+    title: `已经花了 $${run.costUsd.toFixed(2)}，到了预算上限 $${run.budgetUsd.toFixed(2)}`,
+    summary: `接下来要跑的是「${stage.name}」。\n花费只统计得到 claude 命令行和写了价格的接口模型，codex 命令行的不在内。`,
+    artifacts: [],
+    actions: [
+      { key: 'y', label: `追加 $${step.toFixed(2)}，继续` },
+      { key: 'n', label: '先停在这里' },
+    ],
+  }, false);
+  if (ans.key !== 'y') {
+    await decide(ctx, stage, 'budget-stop');
+    ctx.desk.notice(run, 'warn', '到了预算上限，运行已暂停');
+    return false;
+  }
+  run.budgetUsd += step;
+  await decide(ctx, stage, 'budget-raise', `$${run.budgetUsd.toFixed(2)}`);
+  return true;
+}
+
+// 这块积木的产出怎么定：按它的 gate 档位，要么出卡等你拍板，要么按规则自动定
+async function settle(ctx: Ctx, stage: StageSpec, h: KindHandler): Promise<Outcome> {
+  const auto: AutoResult | undefined = stage.gate !== 'always' && h.auto ? await h.auto(ctx, stage) : undefined;
+  if (!auto) return h.gate(ctx, stage);
+
+  // 自动打回也有上限：到了循环的轮数上限就必须叫人
+  const loop = auto.outcome.type === 'passed' && !auto.outcome.value ? feedbackLoop(ctx, stage) : undefined;
+  const atMax = loop && iterOf(ctx.run, loop.loop) >= loop.max;
+  const why = atMax ? `已经循环 ${iterOf(ctx.run, loop!.loop)} 轮，到了上限 ${loop!.max} 轮。${auto.issue ?? ''}`
+    : auto.must || (stage.gate === 'on-issue' && auto.issue) ? auto.issue
+    : undefined;
+  if (why) {
+    ctx.why = why;
+    try { return await h.gate(ctx, stage); } finally { ctx.why = undefined; }
+  }
+
+  const o = auto.outcome;
+  const action = o.type === 'passed' ? (o.value ? 'accept' : 'send-back') : 'approve';
+  await recordDecision(ctx.run, stage.id, action, o.type === 'passed' ? o.feedback : undefined, { auto: true });
+  ctx.desk.notice(ctx.run, 'info', o.type === 'passed' && !o.value ? `「${stage.name}」没有通过，已自动打回修复` : `「${stage.name}」已自动通过`);
+  return o;
+}
+

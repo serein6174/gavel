@@ -1,0 +1,61 @@
+gavel: 1
+name: 写到检查通过
+description: 测试用：主笔自动往下走，先跑一条检查命令，不过就自动打回；复核出状况才叫人。
+
+params:
+  request: { type: text, label: 需求 }
+  check_command: { type: text, label: 检查命令, default: "grep -q 修订 greet.js" }
+
+roles:
+  author:   { default: claude, label: 主笔 }
+  reviewer: { default: codex, label: 复核 }
+
+limits: { budget_usd: 5 }
+
+stages:
+  - loop: fix
+    name: 主笔、检查与复核
+    max: 2
+    until: check.passed and verify.passed
+    feedback: { from: [check, verify], to: exec }
+    on_max: gate
+    stages:
+      - id: exec
+        name: 主笔
+        kind: execute
+        role: author
+        access: write
+        inputs: [params.request]
+        system: builtin:execute-system
+        prompt: builtin:execute-from-request
+        fix: builtin:fix
+        output: { type: changeset }
+        gate: auto
+
+      - id: check
+        name: 检查
+        kind: run
+        command: ${params.check_command}
+        timeout_sec: 30
+        inputs: [exec]
+        output: { type: check }
+        gate: auto
+
+      - id: verify
+        name: 复核
+        kind: verify
+        role: reviewer
+        access: read+run
+        inputs: [params.request, exec, check]
+        system: builtin:verify-system
+        prompt: builtin:verify-from-request
+        output: { type: findings }
+        gate: on-issue
+
+  - id: merge
+    name: 合并
+    kind: deliver
+    inputs: [exec]
+    requires: [check.passed, verify.passed]
+    action: merge
+    gate: always

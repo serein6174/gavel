@@ -72,4 +72,9 @@ export const execute: KindHandler = {
       return goBack(ctx, stage, ans);
     }
   },
+
+  async auto(ctx, stage) {
+    const empty = !(await read(outputFile(ctx.run, pending(ctx, stage), 'main'))).trim();
+    return { outcome: { type: 'final' }, issue: empty ? `${stage.name}这一轮没有产生任何改动` : undefined };
+  },
 };
