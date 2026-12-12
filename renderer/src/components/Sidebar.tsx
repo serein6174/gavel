@@ -11,7 +11,7 @@ const GROUPS: { title: string; match: (v: RunView) => boolean; dot: string }[] =
 
 function stageTag(v: RunView) {
   if (v.stage === 'done') return '完成';
-  return `0${STAGES.indexOf(v.stage) + 1} ${STAGE_NAMES[v.stage]}`;
+  return `0${(STAGES as readonly string[]).indexOf(v.stage) + 1} ${STAGE_NAMES[v.stage]}`;
 }
 
 export function Sidebar({ runs, page, onPage }: { runs: RunView[]; page: Page; onPage: (p: Page) => void }) {

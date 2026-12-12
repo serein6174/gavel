@@ -14,7 +14,7 @@ function Cube({ state }: { state: 'done' | 'active' | 'todo' }) {
 }
 
 export function Pipeline({ run, viewing, onView }: { run: RunView; viewing?: string; onView?: (stage: string) => void }) {
-  const cur = run.stage === 'done' ? STAGES.length : STAGES.indexOf(run.stage);
+  const cur = run.stage === 'done' ? STAGES.length : (STAGES as readonly string[]).indexOf(run.stage);
   return (
     <div className="border-b border-line px-6 pb-4 pt-2">
       <div className="grid grid-cols-5">
