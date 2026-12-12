@@ -57,7 +57,7 @@ try {
   await click('新建运行');
   await page.waitForSelector('[data-role-select]');
   const options = await page.locator('[data-role-select]').first().locator('option').allInnerTexts();
-  for (const m of ['alpha-chat（接口）', 'beta-coder（接口）']) if (!options.includes(m)) throw new Error(`模型下拉里没有 ${m}：${JSON.stringify(options)}`);
+  for (const m of ['alpha-chat', 'beta-coder']) if (!options.includes(m)) throw new Error(`模型下拉里没有 ${m}：${JSON.stringify(options)}`);
   await page.screenshot({ path: join(out, 'p2-new.png') });
   console.log('providers OK');
 } finally {
