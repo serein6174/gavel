@@ -389,7 +389,7 @@ class Stages {
         { key: 'n', label: '先不合并，我自己处理' },
       ],
     });
-    if (a.key !== 'y') return;
+    if (a.key !== 'y') { await decide(s, 'verify', 'finish'); return; }
     if (!(await g.isClean(s.repo))) {
       desk.notice(s, 'error', `仓库有未提交的改动，先处理后再手动合并：git merge --no-ff ${s.branch}`);
       return;

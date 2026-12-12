@@ -31,6 +31,9 @@ export interface AgentResult {
   costUsd?: number;
 }
 
+// 命令路径可在设置里改（从 Finder 启动的应用找不到 PATH 里的命令）
+export const commands: Record<AgentKind, string> = { claude: 'claude', codex: 'codex' };
+
 const running = new Set<ChildProcess>();
 export function killAll() {
   for (const p of running) p.kill('SIGTERM');
@@ -76,6 +79,7 @@ function runLines(cmd: string, args: string[], cwd: string, stdin: string, logFi
 }
 
 async function callClaude(c: AgentCall): Promise<AgentResult> {
+  const rel = (x: unknown) => (typeof x === 'string' ? x.split(c.cwd + '/').join('') : x);
   const args = ['-p', '--output-format', 'stream-json', '--verbose'];
   if (c.access === 'none') args.push('--tools', '');
   else if (c.access === 'read') args.push('--tools', 'Read,Grep,Glob');
@@ -87,13 +91,13 @@ async function callClaude(c: AgentCall): Promise<AgentResult> {
 
   let result: any;
   let sessionId: string | undefined;
-  const { code, stderr } = await runLines('claude', args, c.cwd, c.prompt, c.logFile, (line) => {
+  const { code, stderr } = await runLines(commands.claude, args, c.cwd, c.prompt, c.logFile, (line) => {
     let ev: any;
     try { ev = JSON.parse(line); } catch { return; }
     if (ev.session_id) sessionId = ev.session_id;
     if (ev.type === 'assistant') {
       for (const b of ev.message?.content ?? []) {
-        if (b.type === 'tool_use' && b.name !== 'StructuredOutput') c.onEvent?.('tool', `${b.name} ${short(b.input?.file_path ?? b.input?.pattern ?? b.input?.command ?? b.input, 80)}`);
+        if (b.type === 'tool_use' && b.name !== 'StructuredOutput') c.onEvent?.('tool', `${b.name} ${short(rel(b.input?.file_path ?? b.input?.pattern ?? b.input?.command ?? b.input), 80)}`);
         else if (b.type === 'text' && b.text.trim()) c.onEvent?.('text', short(b.text, 300));
       }
     } else if (ev.type === 'result') result = ev;
@@ -123,7 +127,7 @@ async function callCodex(c: AgentCall): Promise<AgentResult> {
 
     let sessionId = c.resume;
     let failure: string | undefined;
-    const { code, stderr } = await runLines('codex', args, c.cwd, prompt, c.logFile, (line) => {
+    const { code, stderr } = await runLines(commands.codex, args, c.cwd, prompt, c.logFile, (line) => {
       let ev: any;
       try { ev = JSON.parse(line); } catch { return; }
       if (ev.type === 'thread.started') sessionId = ev.thread_id;

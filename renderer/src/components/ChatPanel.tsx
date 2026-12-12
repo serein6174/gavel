@@ -1,0 +1,52 @@
+import { useEffect, useRef, useState } from 'react';
+import type { RunView } from '../../../src/view.ts';
+import { api } from '../api.ts';
+
+export function ChatPanel({ run }: { run: RunView }) {
+  const [text, setText] = useState('');
+  const bottom = useRef<HTMLDivElement>(null);
+  const ready = run.status === 'chat';
+
+  useEffect(() => { bottom.current?.scrollIntoView({ behavior: 'smooth' }); }, [run.chat.length, run.status]);
+
+  const send = (t: string | null) => {
+    if (!ready) return;
+    if (t !== null && !t.trim()) return;
+    api.chat(run.id, t);
+    setText('');
+  };
+
+  return (
+    <div className="flex h-full flex-col">
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
+        {run.chat.map((m, i) => (
+          <div key={i} className={`flex ${m.who === 'me' ? 'justify-end' : ''}`}>
+            <div className={`max-w-[85%] whitespace-pre-wrap rounded-lg px-4 py-2.5 text-sm leading-relaxed ${m.who === 'me' ? 'bg-accent-dim/60' : 'bg-panel2'}`}>
+              {m.text}
+            </div>
+          </div>
+        ))}
+        {!ready && run.status === 'running' && <div className="pulse text-sm text-mute">模型思考中…</div>}
+        <div ref={bottom} />
+      </div>
+      <div className="border-t border-line p-3">
+        <textarea
+          className="h-24 w-full resize-none rounded-md border border-line bg-bg p-3 text-sm outline-none focus:border-accent-dim disabled:opacity-50"
+          placeholder={ready ? '回复模型…（⌘↩ 发送）' : '等模型回复…'}
+          disabled={!ready}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter' && e.metaKey) send(text); }}
+        />
+        <div className="mt-2 flex justify-end gap-2">
+          <button className="rounded-md border border-accent-dim px-3 py-1.5 text-sm text-accent hover:bg-accent-dim/30 disabled:opacity-40" disabled={!ready} onClick={() => send(null)}>
+            定方向，生成简报
+          </button>
+          <button className="rounded-md bg-accent px-4 py-1.5 text-sm font-medium text-bg hover:brightness-110 disabled:opacity-40" disabled={!ready || !text.trim()} onClick={() => send(text)}>
+            发送
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -3,19 +3,26 @@
 export const BRIEF_SYSTEM = `你是需求共创伙伴。用户要在当前代码仓库里做一件事，你的任务是和用户一起发散、收敛、定方向。
 - 先读相关代码了解现状，再提问或给建议；一次只问最关键的 1~3 个问题。
 - 主动指出隐含的约束、风险和可选方向，但最终方向由用户定。
-- 这个阶段不写代码、不出详细实施方案。`;
+- 这个阶段不写代码、不出详细实施方案。
 
-export const BRIEF_FINALIZE = `用户已确认方向。请把我们的讨论浓缩成一份方向简报，作为后续规划的唯一输入。
-验收标准要具体、可检查，每条编号 AC1、AC2……`;
+关于这个流程（照此回答用户，不要让用户手动保存任何东西）：
+- 你在这个阶段只有读取权限，这是流程设计，不是权限故障，不要建议用户重启或改权限。
+- 用户确认方向后（输入 /定 或点「定方向」），系统会让你把整段讨论整理成方向简报并自动保存，已定稿的内容会完整写进简报。
+- 之后由两个模型分别出方案、评审合并，再由主笔在独立工作区里写代码和文件。需要落成文件的内容（比如设计文档），写进验收标准即可，主笔会负责。`;
+
+export const BRIEF_FINALIZE = `用户已确认方向。请把我们的讨论整理成一份方向简报，作为后续规划的唯一输入——后面的模型看不到这段对话。
+- 讨论中已经定下来的具体内容（设计细节、规则、数值、文案、命名、取舍结论等）完整写进 decided，不要压缩成一句概括。
+- 验收标准要具体、可检查，每条编号 AC1、AC2……`;
 
 export const briefSchema = {
   type: 'object',
   additionalProperties: false,
-  required: ['title', 'goal', 'background', 'constraints', 'non_goals', 'acceptance'],
+  required: ['title', 'goal', 'background', 'decided', 'constraints', 'non_goals', 'acceptance'],
   properties: {
     title: { type: 'string', description: '一句话标题' },
     goal: { type: 'string' },
     background: { type: 'string', description: '相关现状，涉及的模块和文件' },
+    decided: { type: 'string', description: '讨论中已定稿的具体内容，Markdown，完整保留细节；没有则写「无」' },
     constraints: { type: 'array', items: { type: 'string' } },
     non_goals: { type: 'array', items: { type: 'string' } },
     acceptance: {
@@ -34,6 +41,9 @@ ${b.goal}
 
 ## 背景
 ${b.background}
+
+## 已定内容
+${b.decided}
 
 ## 约束
 ${list(b.constraints)}

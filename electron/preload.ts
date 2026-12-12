@@ -1,0 +1,24 @@
+import { contextBridge, ipcRenderer } from 'electron';
+import type { PaibanApi, RunView } from '../src/view.ts';
+
+const api: PaibanApi = {
+  listRuns: () => ipcRenderer.invoke('runs:list'),
+  newRun: (repo, request, agents) => ipcRenderer.invoke('runs:new', repo, request, agents),
+  resume: (id) => ipcRenderer.invoke('runs:resume', id),
+  answer: (id, a) => ipcRenderer.invoke('runs:answer', id, a),
+  chat: (id, text) => ipcRenderer.invoke('runs:chat', id, text),
+  pickRepo: () => ipcRenderer.invoke('repo:pick'),
+  readFile: (p) => ipcRenderer.invoke('file:read', p),
+  writeFile: (p, content) => ipcRenderer.invoke('file:write', p, content),
+  openPath: (p) => ipcRenderer.invoke('shell:open', p),
+  getSettings: () => ipcRenderer.invoke('settings:get'),
+  saveSettings: (s) => ipcRenderer.invoke('settings:save', s),
+  checkEnv: (ping) => ipcRenderer.invoke('env:check', ping),
+  onRun: (cb) => {
+    const h = (_e: unknown, v: RunView) => cb(v);
+    ipcRenderer.on('run', h);
+    return () => { ipcRenderer.removeListener('run', h); };
+  },
+};
+
+contextBridge.exposeInMainWorld('paiban', api);
