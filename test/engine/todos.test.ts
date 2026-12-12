@@ -53,7 +53,8 @@ test('命令行：todo add / list / run / rm', () => {
   assert.equal(added.code, 0, added.out);
   const id = /已记下：(\S+)/.exec(added.out)![1];
   assert.match(gavel(['todo', 'list']).out, new RegExp(`${id} {2}未开始 {2}gavel-test-repo-\\S+ {2}把问候语改成你好`));
-  assert.match(gavel(['todo', 'add', '/tmp', 'x']).out, /不是 git 仓库/);
+  // 写文档的待办放在普通文件夹里，所以不要求是 git 仓库，只要求文件夹存在
+  assert.match(gavel(['todo', 'add', '/no/such/dir', 'x']).out, /不是一个文件夹/);
 
   const script = useFakeWith((rs) => rs.filter((r) => !(r.when === '你是复核工程师' && r.times === 1)));
   // 只喂主笔卡的答案：复核跑完后输入结束，运行停在复核
