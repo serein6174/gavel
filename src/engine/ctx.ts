@@ -3,7 +3,6 @@ import { readFileSync } from 'node:fs';
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { callAgent, type Access, type AgentKind, type AgentResult } from '../agents.ts';
-import { modelInfo } from '../models.ts';
 import type { Action, Answer, DecisionCard, Desk } from '../desk.ts';
 import type { ArtifactType, Pack } from '../packs/types.ts';
 import {
@@ -91,8 +90,6 @@ export async function agent(
   ev('start', `${label}：${model}${call.resume ? '（续接会话）' : ''}`);
   // 只读的积木看仓库本身；要写、要跑命令的，以及要看改动的（复核）在工作区里
   const { inWorkspace, quiet: _quiet, ...rest } = call;
-  // 走接口的模型没有工具，只读的步骤交给它时按「不碰仓库」来调
-  if (modelInfo(model)?.api && rest.access === 'read') rest.access = 'none';
   const cwd = call.access === 'write' || inWorkspace ? ctx.ws.workPath() : ctx.ws.sourcePath();
   const charge = async (usd: number) => {
     ctx.run.costUsd += usd;

@@ -335,14 +335,14 @@ export function checkBindings(t: Template, roles: Record<string, string>): { err
     if (!(k in t.roles)) errors.push(`模板里没有角色 ${k}`);
     else if (!modelInfo(v)) errors.push(`角色 ${k} 绑定了未知的模型 ${v}（可用：${modelNames().join('、')}）`);
   }
-  // 走接口的模型没有工具：要动手改、要看改动的步骤不能用；只读的步骤能用，但它读不了仓库
+  // 走接口的模型目前只能读文件：要动手改、要跑命令的步骤不能用
   for (const s of order(t)) {
     for (const r of [s.role, ...(s.roles ?? [])]) {
       const m = r ? modelInfo(roles[r]) : undefined;
       if (!r || !m || m.tools) continue;
       const who = t.roles[r]?.label ?? r;
-      if (s.kind === 'execute' || s.kind === 'verify') errors.push(`「${s.name}」要在工作区里干活，${who} 选的 ${m.name} 走的是接口、做不了，请换成命令行代理（claude、codex）`);
-      else if (s.access !== 'none') warnings.push(`${who} 选的 ${m.name} 走的是接口，读不了仓库，在「${s.name}」里只能根据给它的内容判断`);
+      if (s.kind === 'execute') errors.push(`「${s.name}」要改文件，${who} 选的 ${m.name} 走的是接口、目前只能读不能改，请换成命令行代理（claude、codex）`);
+      else if (s.access === 'read+run') errors.push(`「${s.name}」要跑命令，${who} 选的 ${m.name} 走的是接口、跑不了。请换成命令行代理，或者把这一步的 access 改成 read`);
     }
   }
   for (const c of t.constraints) {

@@ -4,7 +4,10 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { after, before, test } from 'node:test';
+import { runReadTool } from '../../src/api-tools.ts';
 import { callAgent } from '../../src/agents.ts';
 import { cleanApiModel, registerApiModels } from '../../src/models.ts';
 import { codePack } from '../../src/packs/code/index.ts';
@@ -13,7 +16,7 @@ import { loadTemplate } from '../../src/template/load.ts';
 import { checkBindings, resolveRoles } from '../../src/template/validate.ts';
 
 const requests: any[] = [];
-let replies: string[] = [];
+let replies: (string | object)[] = [];
 // 想让接口原样返回某个状态码和内容时往这里放
 const raw: { status: number; body: string }[] = [];
 const server = createServer((req, res) => {
@@ -26,7 +29,10 @@ const server = createServer((req, res) => {
     const forced = raw.shift();
     if (forced) { res.writeHead(forced.status, { 'content-type': 'text/plain' }).end(forced.body); return; }
     res.writeHead(200, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ choices: [{ message: { content: replies.shift() ?? '好的' } }], usage: { prompt_tokens: 1000, completion_tokens: 500 } }));
+    // 脚本里放字符串就是普通回复；放对象就原样当作模型的消息（用来模拟「要用工具」）
+    const next = replies.shift() ?? '好的';
+    const message = typeof next === 'string' ? { content: next } : next;
+    res.end(JSON.stringify({ choices: [{ message }], usage: { prompt_tokens: 1000, completion_tokens: 500 } }));
   });
 });
 
@@ -76,18 +82,18 @@ test('密钥没设、接口报错、让它碰仓库：都给出说得清的错�
   process.env.TEST_API_KEY = 'wrong';
   await assert.rejects(call(), /接口返回 401/);
   process.env.TEST_API_KEY = 'sk-test';
-  await assert.rejects(call({ access: 'write' }), /不能读写仓库/);
+  await assert.rejects(call({ access: 'write' }), /目前只能读文件，不能改文件、跑命令/);
   await assert.rejects(callAgent({ agent: 'nobody', cwd: '/', access: 'none', prompt: 'x' }), /不认识的模型 nobody/);
 });
 
-test('角色绑定：接口模型不能当主笔和复核；当评审可以，但提醒它读不了仓库', async () => {
+test('角色绑定：接口模型能当评审、能当只读的复核；不能当主笔，也不能当要跑命令的复核', async () => {
   const t = await loadTemplate(join(BUILTIN_TEMPLATES, 'default'), codePack);
-  const asJudge = checkBindings(t, resolveRoles(t, { judge: 'deepseek' }));
-  assert.deepEqual(asJudge.errors, []);
-  assert.match(asJudge.warnings[0], /评审 选的 deepseek 走的是接口，读不了仓库/);
-  const asAuthor = checkBindings(t, resolveRoles(t, { author: 'deepseek' }));
-  assert.match(asAuthor.errors[0], /「主笔」要在工作区里干活/);
-  assert.match(checkBindings(t, resolveRoles(t, { reviewer: 'deepseek' })).errors[0], /「复核」要在工作区里干活/);
+  assert.deepEqual(checkBindings(t, resolveRoles(t, { judge: 'deepseek', ideator: 'deepseek', planner_b: 'deepseek' })), { errors: [], warnings: [] });
+  assert.match(checkBindings(t, resolveRoles(t, { author: 'deepseek' })).errors[0], /「主笔」要改文件.*目前只能读不能改/);
+  assert.match(checkBindings(t, resolveRoles(t, { reviewer: 'deepseek' })).errors[0], /「复核」要跑命令.*把这一步的 access 改成 read/);
+  // 写文档的复核是只读的，接口模型可以当
+  const doc = await loadTemplate(join(BUILTIN_TEMPLATES, 'doc-quick'), codePack);
+  assert.deepEqual(checkBindings(doc, resolveRoles(doc, { reviewer: 'deepseek' })).errors, []);
 });
 
 test('缺了必填字段算不合格，会重试；一直不合格就报错，并带上已经花掉的钱', async () => {
@@ -131,4 +137,95 @@ test('登记接口模型时的检查和整理', () => {
   assert.throws(() => cleanApiModel({ name: 'a', baseUrl: 'https://x/v1', model: ' ' }), /要填发给接口的模型名/);
   assert.throws(() => cleanApiModel({ name: 'a', baseUrl: 'https://x/v1', model: 'm', priceIn: 'abc' as any }), /输入价格要填不小于 0 的数字/);
   assert.throws(() => cleanApiModel({ name: 'a', baseUrl: 'https://x/v1', model: 'm', keyEnv: 'bad name' }), /环境变量名只能用/);
+});
+
+// 一个小工程：给读文件的工具用
+function project(): string {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'gavel-test-proj-')));
+  mkdirSync(join(dir, 'src'));
+  mkdirSync(join(dir, 'node_modules', 'big'), { recursive: true });
+  writeFileSync(join(dir, 'README.md'), '# 小工程\n\n用来测试。\n');
+  writeFileSync(join(dir, 'src', 'calc.js'), 'export function add(a, b) {\n  return a + b;\n}\n');
+  writeFileSync(join(dir, 'node_modules', 'big', 'index.js'), 'function add() {}\n');
+  writeFileSync(join(dir, 'logo.png'), Buffer.from([0x89, 0x50, 0, 0, 1]));
+  return dir;
+}
+const toolCall = (id: string, name: string, args: object) => ({ content: null, tool_calls: [{ id, type: 'function', function: { name, arguments: JSON.stringify(args) } }] });
+
+test('只读工具：列目录、读文件、搜内容；出不了工作目录', async () => {
+  const dir = project();
+  assert.equal(await runReadTool(dir, 'list_dir', '{}'), 'src/\nlogo.png\nREADME.md');
+  assert.equal(await runReadTool(dir, 'read_file', '{"path":"src/calc.js"}'), '1\texport function add(a, b) {\n2\t  return a + b;\n3\t}\n4\t');
+  assert.match(await runReadTool(dir, 'read_file', '{"path":"src/calc.js","offset":2,"limit":1}'), /^2\t  return a \+ b;\n…（后面还有 2 行，用 offset=3 接着读）$/);
+  assert.equal(await runReadTool(dir, 'search', '{"pattern":"function add"}'), 'src/calc.js:1:export function add(a, b) {', '搜索跳过 node_modules');
+  assert.equal(await runReadTool(dir, 'search', '{"pattern":"add","ext":"md"}'), '（没有找到）');
+
+  assert.match(await runReadTool(dir, 'read_file', '{"path":"../secret"}'), /^出错：只能访问工作目录里面的内容/);
+  assert.match(await runReadTool(dir, 'read_file', '{"path":"/etc/hosts"}'), /^出错：只能访问工作目录里面的内容/);
+  symlinkSync('/etc', join(dir, 'link'));
+  assert.match(await runReadTool(dir, 'read_file', '{"path":"link/hosts"}'), /^出错：只能访问工作目录里面的内容/);
+  assert.match(await runReadTool(dir, 'read_file', '{"path":"logo.png"}'), /^出错：logo.png 不是文本文件/);
+  assert.match(await runReadTool(dir, 'read_file', '{"path":"nope.txt"}'), /^出错：找不到 nope.txt/);
+  assert.match(await runReadTool(dir, 'search', '{"pattern":"("}'), /^出错：正则表达式写得不对/);
+  assert.match(await runReadTool(dir, 'rm', '{}'), /^出错：没有名为 rm 的工具/);
+  assert.match(await runReadTool(dir, 'read_file', 'not json'), /^出错：参数不是合法的 JSON/);
+});
+
+test('允许读的步骤：模型要读文件就替它读，结果接回对话，直到它给出回答', async () => {
+  const dir = project();
+  requests.length = 0;
+  replies = [toolCall('c1', 'list_dir', {}), toolCall('c2', 'read_file', { path: 'src/calc.js' }), '这里有一个加法函数。'];
+  const events: string[] = [];
+  const r = await call({ cwd: dir, access: 'read', system: '你是评审', onEvent: (kind: string, text: string) => events.push(`${kind}:${text}`) });
+  assert.equal(r.text, '这里有一个加法函数。');
+  assert.equal(requests.length, 3);
+  assert.deepEqual(requests[0].body.tools.map((t: any) => t.function.name), ['list_dir', 'read_file', 'search']);
+  assert.match(requests[0].body.messages[0].content, /^你是评审\n\n你可以用工具查看当前工作目录里的文件/);
+  // 第三次请求里带着两轮工具的来回
+  const m = requests[2].body.messages;
+  assert.deepEqual(m.map((x: any) => x.role), ['system', 'user', 'assistant', 'tool', 'assistant', 'tool']);
+  assert.equal(m[3].content, 'src/\nlogo.png\nREADME.md');
+  assert.equal(m[3].tool_call_id, 'c1');
+  assert.match(m[5].content, /^1\texport function add/);
+  assert.deepEqual(events.slice(0, 2), ['tool:看目录 .', 'tool:读 src/calc.js']);
+  assert.equal(r.costUsd, (3 * (1000 * 1 + 500 * 2)) / 1e6, '每一轮的花费都算上');
+
+  // 续接时之前读过的内容还在
+  replies = ['还是那个加法函数。'];
+  await call({ cwd: dir, access: 'read', prompt: '再说一遍', resume: r.sessionId });
+  assert.equal(requests[3].body.messages.length, 8);
+});
+
+test('不碰仓库的步骤不给工具；接口不支持工具时退回去并说明；读个没完时叫停', async () => {
+  const dir = project();
+  requests.length = 0;
+  replies = ['好'];
+  await call({ cwd: dir, access: 'none' });
+  assert.equal(requests[0].body.tools, undefined);
+
+  requests.length = 0;
+  raw.push({ status: 400, body: '{"error":"tools is not supported"}' });
+  replies = ['只能凭给的内容答'];
+  const events: string[] = [];
+  const r = await call({ cwd: dir, access: 'read', onEvent: (_k: string, text: string) => events.push(text) });
+  assert.equal(r.text, '只能凭给的内容答');
+  assert.ok(requests[0].body.tools && !requests[1].body.tools);
+  assert.match(events[0], /不支持工具调用，这一步它读不了文件/);
+
+  requests.length = 0;
+  replies = [...Array.from({ length: 40 }, (_, i) => toolCall(`c${i}`, 'list_dir', {})), '看够了，结论如下。'];
+  const done = await call({ cwd: dir, access: 'read' });
+  assert.equal(done.text, '看够了，结论如下。');
+  assert.equal(requests.length, 41);
+  assert.equal(requests[40].body.tools, undefined, '到了上限就不再给工具');
+  assert.match(requests[40].body.messages.at(-1).content, /不能再用工具了/);
+});
+
+test('带工具时也能要结构化输出：中间几轮读文件，最后一轮给 JSON', async () => {
+  const dir = project();
+  requests.length = 0;
+  replies = [toolCall('c1', 'search', { pattern: 'add' }), '```json\n{"verdict":"pass"}\n```'];
+  const r = await call({ cwd: dir, access: 'read', schema: { type: 'object', required: ['verdict'] } });
+  assert.deepEqual(r.structured, { verdict: 'pass' });
+  assert.equal(requests[0].body.response_format, undefined, '带着工具时不要求 JSON 模式');
 });

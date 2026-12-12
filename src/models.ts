@@ -20,7 +20,7 @@ export interface ApiModel {
 export interface ModelInfo {
   name: string;
   vendor: string;
-  // 命令行代理能读写仓库、跑命令；走接口的模型只能看提示词里给它的内容
+  // 命令行代理能读写仓库、跑命令；走接口的模型目前只能读文件，不能改、不能跑命令
   tools: boolean;
   api?: ApiModel;
 }
