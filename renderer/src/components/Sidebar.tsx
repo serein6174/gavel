@@ -25,6 +25,9 @@ export function Sidebar({ runs, page, onPage }: { runs: RunView[]; page: Page; o
         <button className={`${item} ${page.kind === 'new' ? 'bg-panel2 text-accent' : 'text-ink hover:bg-panel2'}`} onClick={() => onPage({ kind: 'new' })}>
           ＋ 新建运行
         </button>
+        <button className={`${item} ${page.kind === 'todos' ? 'bg-panel2 text-accent' : 'text-ink hover:bg-panel2'}`} onClick={() => onPage({ kind: 'todos' })}>
+          ☑ 待办
+        </button>
       </div>
       <div className="nodrag mt-3 min-h-0 flex-1 overflow-y-auto px-2">
         {GROUPS.map((g) => {

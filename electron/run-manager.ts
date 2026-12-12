@@ -220,6 +220,11 @@ export class RunManager {
     return false;
   }
 
+  // 某个仓库里正在进行的运行有几个（模型在跑，或者等你拍板、等你回复）
+  activeIn(repo: string): number {
+    return [...this.runs.values()].filter((l) => l.state.workspace.repo === repo && l.active).length;
+  }
+
   runningCount() {
     return [...this.runs.values()].filter((l) => l.active && l.status === 'running').length;
   }

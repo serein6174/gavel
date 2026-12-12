@@ -11,6 +11,8 @@ import { HOME } from './store.ts';
 import { listTemplates, loadTemplate, templateDir } from './template/load.ts';
 import { order } from './template/validate.ts';
 import { TerminalDesk } from './terminal-desk.ts';
+import { addTodo, listTodos, removeTodo, updateTodo, type Todo } from './todos.ts';
+import { repoRoot } from './git.ts';
 import { askMultiline, c } from './ui.ts';
 
 const USAGE = `用法：
@@ -21,13 +23,17 @@ const USAGE = `用法：
       --budget <美元>                 花费上限，到了会停下来问
   gavel resume [运行id]               继续某次运行（默认最近一次未完成的）
   gavel list                          列出所有运行
+  gavel todo add <仓库路径> <内容>     记一条待办（--template <编号> 指定建议的流程）
+  gavel todo list                     列出待办和它们的进展
+  gavel todo run <待办编号>            用待办的内容新建一次运行（--template、--role、--param、--budget 同 run）
+  gavel todo rm <待办编号>             删掉一条待办
   gavel templates                     列出可用的流程模板
   gavel template check <目录>         检查一份流程模板写得对不对
 
 数据目录：${HOME}（可用 GAVEL_HOME 覆盖）
 自己的模板放在：${HOME}/templates/<编号>/template.yaml`;
 
-async function cmdRun(args: string[]) {
+async function cmdRun(args: string[], todo?: Todo) {
   let template = 'default';
   const roles: Record<string, string> = {};
   const params: Record<string, string> = {};
@@ -48,7 +54,9 @@ async function cmdRun(args: string[]) {
       if (!(budgetUsd > 0)) throw new Error('--budget 后面写一个大于 0 的数字（美元）');
     } else rest.push(args[i]);
   }
-  const [repoArg, ...reqParts] = rest;
+  // 跑待办：仓库和需求都来自待办，流程没指定就用待办建议的
+  if (todo && !args.includes('--template')) template = todo.templateId ?? 'quick';
+  const [repoArg, ...reqParts] = todo ? [todo.repo, todo.text] : rest;
   if (!repoArg) throw new Error(USAGE);
   const request = reqParts.join(' ').trim() || (await askMultiline('你想在这个仓库里做什么？'));
   // 上次记住的模型选择里，模板现在已经没有的角色不带上
@@ -57,6 +65,7 @@ async function cmdRun(args: string[]) {
   const remembered = Object.fromEntries(Object.entries(rolesFor(await loadSettings(), template)).filter(([k]) => known.includes(k)));
   const run = await createRun(repoArg, request, template, { ...remembered, ...roles }, { params, budgetUsd });
   const w = run.workspace;
+  if (todo) await updateTodo(todo.id, { runId: run.id });
   console.log(c.dim(`运行 ${run.id}　模板 ${template}　仓库 ${w.repo}　基线 ${w.baseBranch}@${w.baseSha.slice(0, 8)}`));
   await drive(run, new TerminalDesk());
 }
@@ -78,6 +87,38 @@ async function cmdList() {
     try { at = currentStage(r, await runTemplate(r)); } catch (e: any) { console.log(`${r.id}  ${c.red('无法读取')}  ${String(e?.message ?? e).split('\n')[0]}`); continue; }
     console.log(`${r.id}  ${at ? at.name : c.green('完成')}  ${basename(r.workspace.repo)}  ${(r.params.request ?? '').split('\n')[0].slice(0, 50)}`);
   }
+}
+
+// 待办的进展看它对应的那次运行
+async function todoStatus(t: Todo): Promise<string> {
+  if (!t.runId) return '未开始';
+  try {
+    const run = await loadRun(t.runId);
+    const at = currentStage(run, await runTemplate(run));
+    return at ? `进行中（${at.name}）` : '已完成';
+  } catch { return '运行已不在'; }
+}
+
+async function cmdTodo(sub: string | undefined, args: string[]) {
+  if (sub === 'add') {
+    const i = args.indexOf('--template');
+    const templateId = i >= 0 ? args.splice(i, 2)[1] : undefined;
+    const [repoArg, ...text] = args;
+    if (!repoArg || !text.length) throw new Error(USAGE);
+    const repo = await repoRoot(resolve(repoArg)).catch(() => { throw new Error(`不是 git 仓库：${repoArg}`); });
+    const t = await addTodo({ text: text.join(' '), repo, templateId });
+    console.log(c.green(`已记下：${t.id}`));
+  } else if (sub === 'list') {
+    for (const t of await listTodos()) console.log(`${t.id}  ${await todoStatus(t)}  ${basename(t.repo)}  ${t.text.split('\n')[0].slice(0, 60)}`);
+  } else if (sub === 'run') {
+    const t = (await listTodos()).find((x) => x.id === args[0]);
+    if (!t) throw new Error(`没有编号为 ${args[0]} 的待办`);
+    if (t.runId) throw new Error(`这条待办已经跑过了（运行 ${t.runId}），用 gavel resume ${t.runId} 继续`);
+    await cmdRun(args.slice(1), t);
+  } else if (sub === 'rm') {
+    await removeTodo(args[0] ?? '');
+    console.log('已删除');
+  } else throw new Error(USAGE);
 }
 
 async function cmdTemplates() {
@@ -106,6 +147,7 @@ try {
   if (cmd === 'run') await cmdRun(rest);
   else if (cmd === 'resume') await cmdResume(rest[0]);
   else if (cmd === 'list') await cmdList();
+  else if (cmd === 'todo') await cmdTodo(rest[0], rest.slice(1));
   else if (cmd === 'templates') await cmdTemplates();
   else if (cmd === 'template') await cmdTemplate(rest[0], rest[1]);
   else console.log(USAGE);

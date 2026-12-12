@@ -4,6 +4,7 @@ import type { Answer, Artifact, CardStage, DecisionCard, NoticeLevel, ProgressEv
 import type { StageView } from './engine/status.ts';
 import type { Settings } from './settings.ts';
 import type { CheckResult } from './template/manage.ts';
+import type { Todo } from './todos.ts';
 
 export type { StageView } from './engine/status.ts';
 
@@ -60,6 +61,15 @@ export interface TemplateView {
 
 export type { CheckResult, OutlineNode } from './template/manage.ts';
 
+// 待办和它的进展。进展不单独记，看它对应的那次运行
+export interface TodoView extends Todo {
+  repoName: string;
+  // new 还没跑；其余跟着运行走；gone 对应的运行找不到了
+  status: 'new' | RunStatus | 'gone';
+  // 运行现在停在哪一步
+  stageName?: string;
+}
+
 export interface EnvCheck {
   agent: CliKind;
   path: string;
@@ -83,6 +93,11 @@ export interface GavelApi {
   // 可以绑到角色上的模型：两个命令行代理，加上设置里登记的接口模型
   listModels(): Promise<{ name: string; tools: boolean }[]>;
   resume(id: string): Promise<void>;
+  listTodos(): Promise<TodoView[]>;
+  addTodo(t: { text: string; repo: string; templateId?: string }): Promise<void>;
+  removeTodo(id: string): Promise<void>;
+  // 用待办的内容新建一次运行，返回运行编号
+  runTodo(id: string, templateId: string): Promise<string>;
   answer(id: string, a: Answer): Promise<void>;
   chat(id: string, text: string | null): Promise<void>;
   pickRepo(): Promise<string | null>;

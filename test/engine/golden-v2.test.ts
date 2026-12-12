@@ -22,7 +22,8 @@ async function scenario(name: string, chat: (string | null)[], answers: Scripted
   const actual = normalize(
     {
       // 经批准的变化：合并有了自己的积木编号，决策也记在它名下
-      cards: desk.cards.map((c) => (c.stage === 'merge' ? { ...c, stage: 'done' } : c)),
+      // 经批准的变化：复核卡多了「留作待办」
+      cards: desk.cards.map((c) => ({ ...c, actions: c.actions.filter((a) => !a.includes('留作待办')), ...(c.stage === 'merge' ? { stage: 'done' } : {}) })),
       calls: readCalls(script),
       decisions: run.decisions.map((d) => [d.stage === 'merge' ? 'verify' : d.stage, d.action]),
       // 经批准的变化：并行产出对你也匿名，定下来之后多一条「揭晓」的提示

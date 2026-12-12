@@ -1,6 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import { readFile, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { killAll } from '../src/agents.ts';
 import type { Answer } from '../src/desk.ts';
 import { convertLegacy } from '../src/legacy.ts';
@@ -12,7 +12,9 @@ import { HOME } from '../src/store.ts';
 import { listTemplates, loadTemplate, templateDir } from '../src/template/load.ts';
 import { checkTemplateText, copyTemplate, deleteTemplate, readTemplateText, saveTemplate } from '../src/template/manage.ts';
 import { checkBindings, resolveRoles } from '../src/template/validate.ts';
-import type { RunView, TemplateView } from '../src/view.ts';
+import { repoRoot } from '../src/git.ts';
+import { addTodo, listTodos, removeTodo, updateTodo } from '../src/todos.ts';
+import type { RunView, TemplateView, TodoView } from '../src/view.ts';
 import { checkEnv, loadLoginEnv } from './env.ts';
 import { RunManager } from './run-manager.ts';
 
@@ -75,6 +77,39 @@ ipcMain.handle('runs:resume', (_e, id: string) => manager.resume(id));
 ipcMain.handle('runs:answer', (_e, id: string, a: Answer) => manager.answer(id, a));
 ipcMain.handle('runs:artifacts', (_e, id: string, stage: string) => manager.stageArtifacts(id, stage));
 ipcMain.handle('runs:chat', (_e, id: string, text: string | null) => manager.chat(id, text));
+// 同一个仓库同时跑太多，合并时容易冲突，花费也叠在一起
+const MAX_ACTIVE_PER_REPO = 2;
+
+ipcMain.handle('todos:list', async (): Promise<TodoView[]> => {
+  const runs = new Map(manager.list().map((v) => [v.id, v]));
+  return (await listTodos()).map((t): TodoView => {
+    const run = t.runId ? runs.get(t.runId) : undefined;
+    return {
+      ...t, repoName: basename(t.repo),
+      status: !t.runId ? 'new' : run ? run.status : 'gone',
+      stageName: run?.stages.find((s) => s.id === run.stage)?.name,
+    };
+  }).reverse();
+});
+ipcMain.handle('todos:add', async (_e, t: { text: string; repo: string; templateId?: string }) => {
+  const repo = await repoRoot(resolve(t.repo)).catch(() => { throw new Error(`不是 git 仓库：${t.repo}`); });
+  await addTodo({ ...t, repo });
+});
+ipcMain.handle('todos:remove', (_e, id: string) => removeTodo(id));
+ipcMain.handle('todos:run', async (_e, id: string, templateId: string) => {
+  const todo = (await listTodos()).find((x) => x.id === id);
+  if (!todo) throw new Error('这条待办已经不在了');
+  if (todo.runId) throw new Error('这条待办已经跑过了');
+  if (manager.activeIn(todo.repo) >= MAX_ACTIVE_PER_REPO) throw new Error(`这个仓库已经有 ${MAX_ACTIVE_PER_REPO} 个运行在进行，先处理完一个再跑下一条`);
+  const dir = templateDir(templateId);
+  if (!dir) throw new Error(`没有名为 ${templateId} 的模板`);
+  // 沿用这个模板上次选的模型，模板里已经没有的角色不带
+  const known = Object.keys((await loadTemplate(dir, codePack)).roles);
+  const roles = Object.fromEntries(Object.entries(rolesFor(await loadSettings(), templateId)).filter(([k]) => known.includes(k)));
+  const runId = await manager.create(todo.repo, todo.text, templateId, roles);
+  await updateTodo(id, { runId });
+  return runId;
+});
 ipcMain.handle('repo:pick', async () => {
   const r = await dialog.showOpenDialog(win!, { properties: ['openDirectory'], title: '选择 git 仓库' });
   return r.canceled ? null : r.filePaths[0];

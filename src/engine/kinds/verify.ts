@@ -3,6 +3,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { renderPrompt } from '../../packs/types.ts';
 import { attemptDir, iterOf, outputFile } from '../../state.ts';
+import { addTodo } from '../../todos.ts';
 import { agent, alignWorkspace, ask, decide, feedbackLoop, goBack, inputVars, pending, promptText, read, restoreWorkspace, stageById, typeOf, type KindHandler } from '../ctx.ts';
 
 export const verify: KindHandler = {
@@ -54,9 +55,20 @@ export const verify: KindHandler = {
             input: 'issues' as const,
             inputPrompt: `补充给${target.name}的意见（可留空）`,
           }] : []),
+          ...(v.issues?.length ? [{ key: 't', label: '把问题留作待办（这次不修）', input: 'issues' as const, inputPrompt: '勾选要留下的问题；这里不用填' }] : []),
         ],
       });
       if (ans.key === 'y') { await decide(ctx, stage, 'accept', undefined, ans.reason); return { type: 'passed', value: true }; }
+      if (ans.key === 't') {
+        // 每条问题记成一条待办，以后单独跑；记完回到这张卡，接着决定这次怎么办
+        const picked: string[] = ans.issues ?? v.issues;
+        for (const text of picked) await addTodo({ text, repo: ctx.ws.ref.repo, templateId: 'quick', source: { runId: ctx.run.id, stage: stage.id } });
+        if (picked.length) {
+          await decide(ctx, stage, 'to-todo', picked.join('\n'));
+          ctx.desk.notice(ctx.run, 'ok', `已留作待办 ${picked.length} 条`);
+        }
+        continue;
+      }
       if (ans.key === 'f') {
         const picked: string[] = ans.issues ?? v.issues;
         const feedback = [...picked.map((x, i) => `${i + 1}. ${x}`), ans.text?.trim() && `补充：${ans.text}`].filter(Boolean).join('\n');
