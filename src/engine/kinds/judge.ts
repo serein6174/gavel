@@ -96,7 +96,7 @@ export const judge: KindHandler = {
           { key: 'y', label: `通过定稿，交给${nextName(ctx, stage)}` },
           { key: 'e', label: `编辑定稿${type.label}`, input: 'edit', editPath: draft },
           ...(compared ? [
-            ...c.left.map((k) => ({ key: `use:${k}`, label: `推翻${stage.name}：直接用${type.label} ${k} 原文` })),
+            ...c.left.map((k) => ({ key: `u${k.toLowerCase()}`, label: `推翻${stage.name}：直接用${type.label} ${k} 原文` })),
             { key: 'r', label: `附意见，重新${stage.name}`, input: 'text' as const, inputPrompt: `给${stage.name}的意见` },
           ] : []),
         ],
@@ -107,8 +107,8 @@ export const judge: KindHandler = {
         if (text !== null) { await humanAttempt(ctx, stage, a, { set: { main: text } }); await decide(ctx, stage, 'edit'); }
         continue;
       }
-      if (ans.key.startsWith('use:')) {
-        const k = ans.key.slice(4);
+      if (/^u[a-z]$/.test(ans.key)) {
+        const k = ans.key.slice(1).toUpperCase();
         await humanAttempt(ctx, stage, a, { set: { main: await read(outputFile(ctx.run, c.a, k)) } });
         await decide(ctx, stage, `override-${k}`);
         ctx.desk.notice(ctx.run, 'warn', `定稿已替换为${type.label} ${k} 原文`);

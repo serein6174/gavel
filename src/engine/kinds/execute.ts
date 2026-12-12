@@ -12,9 +12,10 @@ export const execute: KindHandler = {
     const { run, ws, desk } = ctx;
     const node = nodeOf(run, stage.id);
     const dir = attemptDir(run.id, stage.id, a.n);
-    // 第几轮：这块积木让模型跑过几次（人工改动不算）
-    const earlier = node.attempts.filter((x) => x.by !== 'human' && x.n < a.n);
-    const round = earlier.length + 1;
+    // 执行日志一轮轮往下接，复核看得到全过程；第几轮就看日志里已经记了几轮
+    const last = node.attempts.findLast((x) => x.n < a.n && x.status === 'done' && 'log' in x.outputs);
+    const before = last ? await read(outputFile(run, last, 'log')) : '';
+    const round = (before.match(/^# 第 \d+ 轮/gm)?.length ?? 0) + 1;
     await ws.ensure();
 
     let prompt: string;
@@ -36,9 +37,6 @@ export const execute: KindHandler = {
     const committed = await ws.commit(`gavel: ${stage.name}第 ${round} 轮`);
     if (!committed) desk.notice(run, 'warn', '本轮没有产生代码改动');
 
-    // 执行日志一轮轮往下接，复核看得到全过程
-    const last = earlier.findLast((x) => x.status === 'done');
-    const before = last ? await read(outputFile(run, last, 'log')) : '';
     const log = join(dir, 'exec-log.md');
     await writeFile(log, `${before}\n\n# 第 ${round} 轮${node.feedback ? '（修复复核问题）' : ''}\n\n${r.text}\n`);
     const patch = join(dir, ctx.pack.types.changeset.file);

@@ -1,0 +1,95 @@
+// 命令行入口：真的起一个子进程，用假模型，从标准输入喂答案。
+import './env.ts';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { BUILTIN_TEMPLATES, USER_TEMPLATES } from '../../src/paths.ts';
+import { HOME, newRunId, runDir } from '../../src/store.ts';
+import { makeRepo, readCalls, useFakeWith } from './helpers.ts';
+
+const BIN = join(import.meta.dirname, '..', '..', 'bin', 'gavel');
+const gavel = (args: string[], input = '') => {
+  const r = spawnSync(BIN, args, { input, encoding: 'utf8', env: { ...process.env, NO_COLOR: '1' } });
+  // 去掉终端颜色码，方便匹配文字
+  return { code: r.status, out: (r.stdout + r.stderr).replace(/\x1B\[\d+m/g, '') };
+};
+const runs = () => (existsSync(join(HOME, 'runs')) ? readdirSync(join(HOME, 'runs')) : []);
+const worktrees = () => (existsSync(join(HOME, 'worktrees')) ? readdirSync(join(HOME, 'worktrees')) : []);
+const passOnly = (rs: any[]) => rs.filter((r) => !(r.when === '你是复核工程师' && r.times === 1));
+
+test('gavel run --template quick 走完，list 显示完成', () => {
+  const repo = makeRepo();
+  const script = useFakeWith(passOnly);
+  const r = gavel(['run', '--template', 'quick', repo, '把问候语改成你好'], 'y\ny\nn\n');
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /模板 quick/);
+  assert.match(r.out, /拍板：主笔产出[\s\S]*拍板：复核结论[\s\S]*合并到仓库当前分支 main？/);
+  assert.equal(readCalls(script).length, 2);
+  const list = gavel(['list']);
+  assert.match(list.out, /完成 {2}gavel-test-repo-\S+ {2}把问候语改成你好/);
+});
+
+test('中途退出后 gavel resume 接着来，不重跑已经跑完的', () => {
+  const repo = makeRepo();
+  const script = useFakeWith(passOnly);
+  // 只喂一个答案：主笔产出通过后，复核跑完，等拍板时输入结束
+  const first = gavel(['run', '--template', 'quick', repo, '需求'], 'y\n');
+  assert.equal(first.code, 1);
+  assert.match(first.out, /输入已结束/);
+  assert.match(gavel(['list']).out, /复核 {2}gavel-test-repo/);
+  const again = gavel(['resume'], 'y\nn\n');
+  assert.equal(again.code, 0, again.out);
+  assert.match(again.out, /继续运行 \S+，当前阶段：复核/);
+  assert.equal(readCalls(script).length, 2, '续跑不应该再调模型');
+});
+
+test('模板不存在、模板写错、角色绑定不对：报错，不留运行目录和工作区', () => {
+  const repo = makeRepo();
+  const before = [runs().length, worktrees().length];
+  assert.match(gavel(['run', '--template', 'nope', repo, '需求']).out, /没有名为 nope 的模板/);
+
+  mkdirSync(join(USER_TEMPLATES, 'broken'), { recursive: true });
+  const text = readFileSync(join(BUILTIN_TEMPLATES, 'quick', 'template.yaml'), 'utf8').replace('role: author', 'role: nobody');
+  writeFileSync(join(USER_TEMPLATES, 'broken', 'template.yaml'), text);
+  const line = text.split('\n').findIndex((l) => l.includes('role: nobody')) + 1;
+  const bad = gavel(['run', '--template', 'broken', repo, '需求']);
+  assert.equal(bad.code, 1);
+  assert.match(bad.out, new RegExp(`第 ${line} 行 .*角色 nobody 没有定义`));
+  assert.match(gavel(['templates']).out, /broken {2}有问题 {2}自己的/);
+
+  assert.match(gavel(['run', '--template', 'quick', '--role', 'reviewer=gpt', repo, '需求']).out, /未知的模型 gpt/);
+  assert.match(gavel(['run', '--role', 'reviewer', repo, '需求']).out, /--role 的写法/);
+  assert.deepEqual([runs().length, worktrees().length], before);
+});
+
+test('主笔和复核选同一个模型：给出警告但照常开始', () => {
+  const repo = makeRepo();
+  useFakeWith(passOnly);
+  const r = gavel(['run', '--template', 'quick', '--role', 'reviewer=claude', repo, '需求'], 'y\ny\nn\n');
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /注意：复核与主笔是同一个模型/);
+});
+
+test('gavel templates 列出内置模板；自己的同名模板优先', () => {
+  const out = gavel(['templates']).out;
+  assert.match(out, /default {2}默认五步 {2}内置/);
+  assert.match(out, /quick {2}小改动 {2}内置/);
+  cpSync(join(BUILTIN_TEMPLATES, 'quick'), join(USER_TEMPLATES, 'quick'), { recursive: true });
+  assert.match(gavel(['templates']).out, /quick {2}小改动 {2}自己的/);
+});
+
+test('旧版运行：list 里正常显示，resume 能接着跑', () => {
+  const id = newRunId();
+  const repo = makeRepo();
+  cpSync(join(import.meta.dirname, '..', 'fixtures', 'legacy', 'at-brief'), runDir(id), { recursive: true });
+  const f = join(runDir(id), 'state.json');
+  writeFileSync(f, readFileSync(f, 'utf8').replaceAll('<RUN>', id).replaceAll('<REPO>', repo).replaceAll('<WORKTREE>', join(HOME, 'worktrees', `legacy-${id}`))
+    .replaceAll('<BASE>', spawnSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).stdout.trim()));
+  assert.match(gavel(['list']).out, new RegExp(`${id} {2}创意 {2}`));
+  useFakeWith(passOnly);
+  const r = gavel(['resume', id], 'y\ny\ny\ny\ny\nn\n');
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /当前阶段：创意[\s\S]*拍板：方向简报[\s\S]*拍板：两份方案/);
+});

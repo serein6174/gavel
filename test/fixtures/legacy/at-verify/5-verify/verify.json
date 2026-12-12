@@ -1,0 +1,19 @@
+{
+  "verdict": "pass",
+  "summary": "全部满足。",
+  "items": [
+    {
+      "id": "AC1",
+      "title": "返回问候语",
+      "status": "pass",
+      "evidence": "greet.js:1"
+    },
+    {
+      "id": "AC2",
+      "title": "有测试",
+      "status": "pass",
+      "evidence": "node --test 通过"
+    }
+  ],
+  "issues": []
+}

@@ -1,0 +1,7 @@
+diff --git a/greet.js b/greet.js
+new file mode 100644
+index 0000000..713729e
+--- /dev/null
++++ b/greet.js
+@@ -0,0 +1 @@
++export const greet = (n) => '你好，' + n;

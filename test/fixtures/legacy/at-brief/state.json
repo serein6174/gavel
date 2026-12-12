@@ -1,0 +1,23 @@
+{
+  "id": "<RUN>",
+  "repo": "<REPO>",
+  "request": "加一个问候函数",
+  "baseSha": "<BASE>",
+  "baseBranch": "main",
+  "branch": "gavel/<RUN>",
+  "worktree": "<WORKTREE>",
+  "stage": "brief",
+  "agents": {
+    "brief": "claude",
+    "planA": "claude",
+    "planB": "codex",
+    "review": "claude",
+    "exec": "claude",
+    "verify": "codex"
+  },
+  "execAttempt": 0,
+  "verifyAttempt": 0,
+  "costUsd": 0,
+  "decisions": [],
+  "briefSession": "fake-1"
+}

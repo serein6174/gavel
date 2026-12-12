@@ -50,7 +50,7 @@ test('默认五步：绕路（对照旧引擎基线）', () =>
     { title: '两份方案', answer: { key: 'na' } },
     { title: '定稿方案', answer: { key: 'b', stage: 'plan' } },
     { title: '两份方案', answer: { key: 'y' } },
-    { title: '定稿方案', answer: { key: 'use:A' } },
+    { title: '定稿方案', answer: { key: 'ua' } },
     { title: '定稿方案', answer: { key: 'r', text: '重评' } },
     { title: '定稿方案', answer: { key: 'y' } },
     { title: '主笔产出', answer: { key: 'r', text: '补测试' } },

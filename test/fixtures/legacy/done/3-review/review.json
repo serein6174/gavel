@@ -1,0 +1,23 @@
+{
+  "map": {
+    "甲": "A",
+    "乙": "B"
+  },
+  "scores": [
+    {
+      "criterion": "需求覆盖",
+      "jia": 8,
+      "yi": 7,
+      "note": "甲更完整"
+    },
+    {
+      "criterion": "正确性",
+      "jia": 7,
+      "yi": 8,
+      "note": "乙核对了现状"
+    }
+  ],
+  "recommendation": "合并",
+  "rationale": "两份互补。",
+  "final_plan": "# 定稿方案\n\n- S1 写函数【甲】\n- S2 写测试【乙】\n"
+}

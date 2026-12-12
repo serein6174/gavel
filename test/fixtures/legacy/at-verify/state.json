@@ -1,0 +1,61 @@
+{
+  "id": "<RUN>",
+  "repo": "<REPO>",
+  "request": "加一个问候函数",
+  "baseSha": "<BASE>",
+  "baseBranch": "main",
+  "branch": "gavel/<RUN>",
+  "worktree": "<WORKTREE>",
+  "stage": "verify",
+  "agents": {
+    "brief": "claude",
+    "planA": "claude",
+    "planB": "codex",
+    "review": "claude",
+    "exec": "claude",
+    "verify": "codex"
+  },
+  "execAttempt": 2,
+  "verifyAttempt": 2,
+  "costUsd": 0,
+  "decisions": [
+    {
+      "at": "2026-12-12T09:17:32.914Z",
+      "stage": "brief",
+      "action": "approve"
+    },
+    {
+      "at": "2026-12-12T09:17:32.916Z",
+      "stage": "plan",
+      "action": "approve"
+    },
+    {
+      "at": "2026-12-12T09:17:32.917Z",
+      "stage": "review",
+      "action": "approve"
+    },
+    {
+      "at": "2026-12-12T09:17:32.996Z",
+      "stage": "exec",
+      "action": "approve"
+    },
+    {
+      "at": "2026-12-12T09:17:33.020Z",
+      "stage": "verify",
+      "action": "send-back",
+      "note": "1. 补一个覆盖 greet 的测试"
+    },
+    {
+      "at": "2026-12-12T09:17:33.066Z",
+      "stage": "exec",
+      "action": "approve"
+    }
+  ],
+  "briefSession": "fake-1",
+  "reviewMap": {
+    "甲": "A",
+    "乙": "B"
+  },
+  "fixIssues": "1. 补一个覆盖 greet 的测试",
+  "execSession": "fake-6"
+}

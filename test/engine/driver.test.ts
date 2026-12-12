@@ -71,7 +71,7 @@ test('三规划者：三份都送去评审时，评分表多一列', async () =>
   const repo = makeRepo();
   const script = useFakeWith(three);
   const run = await createRun(repo, '加一个问候函数', 'three-planners');
-  const desk = new ScriptedDesk({ answers: [Y('三份方案'), { title: '定稿方案', answer: { key: 'use:C' } }, Y('定稿方案'), Y('主笔产出'), Y('复核结论'), { title: '合并到仓库', answer: { key: 'n' } }] });
+  const desk = new ScriptedDesk({ answers: [Y('三份方案'), { title: '定稿方案', answer: { key: 'uc' } }, Y('定稿方案'), Y('主笔产出'), Y('复核结论'), { title: '合并到仓库', answer: { key: 'n' } }] });
   await drive(run, desk);
   const judge = readCalls(script)[3];
   assert.match(judge.prompt, /推荐（甲 \/ 乙 \/ 丙 \/ 合并）/);

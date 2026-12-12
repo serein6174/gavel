@@ -1,0 +1,59 @@
+{
+  "id": "<RUN>",
+  "repo": "<REPO>",
+  "request": "加一个问候函数",
+  "baseSha": "<BASE>",
+  "baseBranch": "main",
+  "branch": "gavel/<RUN>",
+  "worktree": "<WORKTREE>",
+  "stage": "done",
+  "agents": {
+    "brief": "claude",
+    "planA": "claude",
+    "planB": "codex",
+    "review": "claude",
+    "exec": "claude",
+    "verify": "codex"
+  },
+  "execAttempt": 1,
+  "verifyAttempt": 1,
+  "costUsd": 0,
+  "decisions": [
+    {
+      "at": "2026-12-12T09:17:33.147Z",
+      "stage": "brief",
+      "action": "approve"
+    },
+    {
+      "at": "2026-12-12T09:17:33.148Z",
+      "stage": "plan",
+      "action": "approve"
+    },
+    {
+      "at": "2026-12-12T09:17:33.149Z",
+      "stage": "review",
+      "action": "approve"
+    },
+    {
+      "at": "2026-12-12T09:17:33.222Z",
+      "stage": "exec",
+      "action": "approve"
+    },
+    {
+      "at": "2026-12-12T09:17:33.242Z",
+      "stage": "verify",
+      "action": "accept"
+    },
+    {
+      "at": "2026-12-12T09:17:33.249Z",
+      "stage": "verify",
+      "action": "finish"
+    }
+  ],
+  "briefSession": "fake-1",
+  "reviewMap": {
+    "甲": "A",
+    "乙": "B"
+  },
+  "execSession": "fake-6"
+}

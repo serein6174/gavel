@@ -1,0 +1,22 @@
+{
+  "verdict": "fail",
+  "summary": "AC2 没有满足。",
+  "items": [
+    {
+      "id": "AC1",
+      "title": "返回问候语",
+      "status": "pass",
+      "evidence": "greet.js:1"
+    },
+    {
+      "id": "AC2",
+      "title": "有测试",
+      "status": "fail",
+      "evidence": "仓库里没有测试文件"
+    }
+  ],
+  "issues": [
+    "补一个覆盖 greet 的测试",
+    "README 里加用法说明"
+  ]
+}

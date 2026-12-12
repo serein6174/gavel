@@ -1,17 +1,16 @@
 // 终端拍板台：命令行版的全部交互。
 import { readFile } from 'node:fs/promises';
-import type { Answer, CardStage, DecisionCard, Desk, NoticeLevel, ProgressEvent } from './desk.ts';
-import { STAGE_NAMES, type RunState } from './store.ts';
+import type { Answer, CardStage, DecisionCard, Desk, NoticeLevel, ProgressEvent, RunRef } from './desk.ts';
 import { askMultiline, c, choose, editFile, page, title, type Option } from './ui.ts';
 
 const NOTICE_COLOR: Record<NoticeLevel, (s: string) => string> = { info: c.dim, warn: c.yellow, ok: c.green, error: c.red };
 
 export class TerminalDesk implements Desk {
-  enterStage(_s: RunState, stage: CardStage, subtitle: string) {
-    title(`${stage === 'done' ? '完成' : (STAGE_NAMES as Record<string, string>)[stage]}　${subtitle}`);
+  enterStage(_s: RunRef, stage: CardStage, subtitle: string, name?: string) {
+    title(`${name ?? stage}　${subtitle}`);
   }
 
-  async decide(_s: RunState, card: DecisionCard): Promise<Answer> {
+  async decide(_s: RunRef, card: DecisionCard): Promise<Answer> {
     for (;;) {
       if (card.summary) console.log('\n' + card.summary);
       for (const a of card.artifacts) {
@@ -39,7 +38,7 @@ export class TerminalDesk implements Desk {
         case 'back': {
           const prev = card.backTo ?? [];
           const bk = await choose('回退到哪一步？（该步及之后的产出会重跑）', [
-            ...prev.map((p, i) => ({ key: String(i + 1), label: (STAGE_NAMES as Record<string, string>)[p] })),
+            ...prev.map((p, i) => ({ key: String(i + 1), label: card.stageNames?.[p] ?? p })),
             { key: 'x', label: '取消' },
           ]);
           if (bk === 'x') continue;
@@ -51,21 +50,21 @@ export class TerminalDesk implements Desk {
     }
   }
 
-  chatReply(_s: RunState, text: string) {
+  chatReply(_s: RunRef, text: string) {
     console.log('\n' + text + '\n');
   }
 
-  async chatInput(_s: RunState): Promise<string | null> {
+  async chatInput(_s: RunRef): Promise<string | null> {
     const msg = await askMultiline('你的回复（输入 /定 生成方向简报）');
     return msg.trim() === '/定' ? null : msg;
   }
 
-  progress(_s: RunState, ev: ProgressEvent) {
+  progress(_s: RunRef, ev: ProgressEvent) {
     const prefix = ev.kind === 'cmd' ? '$ ' : ev.kind === 'file' ? '改动 ' : '';
     console.log(c.dim(ev.kind === 'start' ? `  → ${ev.text}` : `  [${ev.label}] ${prefix}${ev.text}`));
   }
 
-  notice(_s: RunState, level: NoticeLevel, text: string) {
+  notice(_s: RunRef, level: NoticeLevel, text: string) {
     console.log(NOTICE_COLOR[level](`  ${text}`));
   }
 }
