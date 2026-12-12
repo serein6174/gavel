@@ -1,0 +1,62 @@
+gavel: 1
+name: 写到测试通过
+description: 主笔直接按需求改，改完自动跑测试，不过就自动打回去修；测试过了再换一个模型复核。中间不打断你，到复核才叫你。
+
+params:
+  request: { type: text, label: 需求 }
+  test_command: { type: text, label: 测试命令, default: "npm test" }
+
+roles:
+  author:   { default: claude, label: 主笔 }
+  reviewer: { default: codex, label: 复核 }
+
+constraints:
+  - { differ: [author, reviewer], by: model, level: prefer, message: 注意：复核与主笔是同一个模型 }
+
+stages:
+  - loop: fix
+    name: 主笔、测试与复核
+    max: 3
+    until: tests.passed and verify.passed
+    feedback: { from: [tests, verify], to: exec }
+    on_max: gate
+    stages:
+      - id: exec
+        name: 主笔
+        kind: execute
+        role: author
+        access: write
+        inputs: [params.request]
+        system: builtin:execute-system
+        prompt: builtin:execute-from-request
+        fix: builtin:fix
+        output: { type: changeset }
+        gate: auto
+
+      - id: tests
+        name: 跑测试
+        kind: run
+        command: ${params.test_command}
+        timeout_sec: 600
+        inputs: [exec]
+        output: { type: check }
+        gate: auto
+
+      - id: verify
+        name: 复核
+        kind: verify
+        role: reviewer
+        access: read+run
+        inputs: [params.request, exec, tests]
+        system: builtin:verify-system
+        prompt: builtin:verify-from-request
+        output: { type: findings }
+        gate: always
+
+  - id: merge
+    name: 合并
+    kind: deliver
+    inputs: [exec]
+    requires: [tests.passed, verify.passed]
+    action: merge
+    gate: always

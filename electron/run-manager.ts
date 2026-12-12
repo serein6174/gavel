@@ -79,7 +79,7 @@ export class RunManager {
     return {
       id: s.id, repo: w.repo, repoName: basename(w.repo), request: s.params.request ?? '',
       stage: currentStage(s, l.t)?.id ?? 'done', stages: stageViews(s, l.t), templateName: l.t.name, status: l.status,
-      card: l.card, chat: l.chat, log: l.log, notices: l.notices, error: l.error, costUsd: s.costUsd,
+      card: l.card, chat: l.chat, log: l.log, notices: l.notices, error: l.error, costUsd: s.costUsd, budgetUsd: s.budgetUsd,
       roles: s.roles, branch: w.branch, worktree: w.path, baseSha: w.baseSha,
       merged: s.decisions.some((d) => d.action === 'merged'),
     };
@@ -101,8 +101,8 @@ export class RunManager {
     else this.timers.set(id, setTimeout(send, 80));
   }
 
-  async create(repo: string, request: string, templateId: string, roles: Record<string, string>): Promise<string> {
-    const s = await createRun(repo, request, templateId, roles);
+  async create(repo: string, request: string, templateId: string, roles: Record<string, string>, opts?: { params?: Record<string, string>; budgetUsd?: number }): Promise<string> {
+    const s = await createRun(repo, request, templateId, roles, opts);
     const t = await runTemplate(s);
     const chat: ChatMsg[] = order(t)[0]?.kind === 'chat' ? [{ who: 'me', text: request }] : [];
     this.runs.set(s.id, { state: s, t, status: 'paused', active: false, chat, log: [], notices: [] });

@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import type { TemplateView } from '../../../src/view.ts';
 import { api } from '../api.ts';
 
-const MODELS = ['claude', 'codex'];
 const clean = (e: any) => String(e?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 
 export function NewRun({ onCreated }: { onCreated: (id: string) => void }) {
@@ -12,11 +11,18 @@ export function NewRun({ onCreated }: { onCreated: (id: string) => void }) {
   const [templateId, setTemplateId] = useState('default');
   // 每个模板各记各的模型选择，来回切换不丢
   const [picked, setPicked] = useState<Record<string, Record<string, string>>>({});
+  const [models, setModels] = useState<{ name: string; tools: boolean }[]>([{ name: 'claude', tools: true }, { name: 'codex', tools: true }]);
+  // 模板里除需求之外的参数，以及花费上限；同样每个模板各记各的
+  const [params, setParams] = useState<Record<string, Record<string, string>>>({});
+  const [budget, setBudget] = useState<Record<string, string>>({});
   const [check, setCheck] = useState<{ errors: string[]; warnings: string[] }>({ errors: [], warnings: [] });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => { api.listTemplates().then(setTemplates, (e) => setError(clean(e))); }, []);
+  useEffect(() => {
+    api.listTemplates().then(setTemplates, (e) => setError(clean(e)));
+    api.listModels().then(setModels, () => {});
+  }, []);
 
   const template = templates.find((t) => t.id === templateId);
   const roles: Record<string, string> = template ? { ...Object.fromEntries(template.roles.map((r) => [r.name, r.default])), ...picked[templateId] } : {};
@@ -33,7 +39,8 @@ export function NewRun({ onCreated }: { onCreated: (id: string) => void }) {
     setBusy(true);
     setError('');
     try {
-      onCreated(await api.newRun(repo, request, templateId, roles));
+      const b = Number(budget[templateId] ?? template?.budgetUsd ?? 0);
+      onCreated(await api.newRun(repo, request, templateId, roles, { params: params[templateId], budgetUsd: b > 0 ? b : undefined }));
     } catch (e: any) {
       setError(clean(e));
       setBusy(false);
@@ -76,13 +83,29 @@ export function NewRun({ onCreated }: { onCreated: (id: string) => void }) {
                   <span>{r.label}</span>
                   <select className="bg-transparent text-accent outline-none" value={roles[r.name]}
                     onChange={(e) => setPicked({ ...picked, [templateId]: { ...picked[templateId], [r.name]: e.target.value } })}>
-                    {MODELS.map((m) => <option key={m} value={m}>{m}</option>)}
+                    {models.map((m) => <option key={m.name} value={m.name}>{m.name}{m.tools ? '' : '（接口）'}</option>)}
                   </select>
                 </div>
               ))}
             </div>
             {check.errors.map((x) => <p key={x} className="mt-2 text-xs text-bad">{x}</p>)}
             {check.warnings.map((x) => <p key={x} className="mt-2 text-xs text-warn">{x}</p>)}
+          </div>
+        )}
+        {template && !template.error && (
+          <div className="grid grid-cols-2 gap-4">
+            {template.params.map((p) => (
+              <div key={p.name}>
+                <label className="mb-1.5 block text-sm text-mute">{p.label}</label>
+                <input className={`${field} font-mono`} value={params[templateId]?.[p.name] ?? p.default ?? ''}
+                  onChange={(e) => setParams({ ...params, [templateId]: { ...params[templateId], [p.name]: e.target.value } })} />
+              </div>
+            ))}
+            <div>
+              <label className="mb-1.5 block text-sm text-mute">花费上限（美元，留空不限）</label>
+              <input aria-label="花费上限" className={field} inputMode="decimal" placeholder="不限" value={budget[templateId] ?? (template.budgetUsd ? String(template.budgetUsd) : '')}
+                onChange={(e) => setBudget({ ...budget, [templateId]: e.target.value })} />
+            </div>
           </div>
         )}
         {error && <p className="text-sm text-bad">{error}</p>}

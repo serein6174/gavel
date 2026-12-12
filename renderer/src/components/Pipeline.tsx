@@ -39,6 +39,9 @@ export function Pipeline({ run, viewing, onView }: { run: RunView; viewing?: str
                   <span className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold ${state === 'todo' ? 'bg-line text-mute' : 'bg-accent text-bg'}`}>我</span>
                 )}
                 {Array.from({ length: st.models }, (_, k) => <Cube key={k} state={state} />)}
+                {st.kind === 'run' && (
+                  <span className={`flex h-7 items-center rounded border px-1.5 font-mono text-xs ${state === 'todo' ? 'border-line text-mute' : 'border-accent-dim text-accent'}`}>&gt;_</span>
+                )}
               </div>
               <div className="text-xs text-mute">{st.status === 'stale' ? '上游变了，要重跑' : st.desc}</div>
             </div>
@@ -54,8 +57,11 @@ export function Pipeline({ run, viewing, onView }: { run: RunView; viewing?: str
           const waiting = i === cur && (run.status === 'waiting' || run.status === 'chat');
           return (
             <div key={st.id} className="relative flex flex-col items-center">
-              <span className={`h-[11px] w-[11px] ${passed ? 'bg-accent' : waiting ? 'pulse bg-accent' : 'bg-line'}`} />
-              <span className={`mt-1 text-xs ${passed || waiting ? 'text-accent' : 'text-mute'}`}>{waiting ? '等你拍板' : '拍板'}</span>
+              {/* 每次都拍板是实心方块；出状况才叫是空心方块；自动是小圆点 */}
+              {st.gate === 'auto' && !waiting
+                ? <span className={`mt-[3px] h-[5px] w-[5px] rounded-full ${passed ? 'bg-accent' : 'bg-line'}`} />
+                : <span className={`h-[11px] w-[11px] ${st.gate === 'on-issue' && !waiting ? `border bg-bg ${passed ? 'border-accent' : 'border-line'}` : passed ? 'bg-accent' : waiting ? 'pulse bg-accent' : 'bg-line'}`} />}
+              <span className={`mt-1 text-xs ${passed || waiting ? 'text-accent' : 'text-mute'}`}>{waiting ? '等你拍板' : st.gate === 'auto' ? '自动' : st.gate === 'on-issue' ? '出状况才叫' : '拍板'}</span>
             </div>
           );
         })}

@@ -29,7 +29,7 @@ export function RunPage({ run }: { run: RunView }) {
             <h1 className="text-lg font-semibold">{run.repoName}</h1>
             {run.templateName && <span className="rounded border border-line px-1.5 py-0.5 text-xs text-mute">{run.templateName}</span>}
             <span className={`text-sm ${STATUS_COLOR[run.status]}`}>{STATUS_TEXT[run.status]}</span>
-            <span className="text-xs text-mute">${run.costUsd.toFixed(2)}</span>
+            <span className="text-xs text-mute">${run.costUsd.toFixed(2)}{run.budgetUsd ? ` / 上限 $${run.budgetUsd.toFixed(2)}` : ''}</span>
           </div>
           <p className="mt-0.5 truncate text-sm text-mute" title={run.request}>{run.request}</p>
         </div>

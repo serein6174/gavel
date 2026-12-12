@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import { killAll } from '../src/agents.ts';
 import type { Answer } from '../src/desk.ts';
 import { convertLegacy } from '../src/legacy.ts';
+import { modelInfo, modelNames } from '../src/models.ts';
 import { codePack } from '../src/packs/code/index.ts';
 import { applySettings, loadSettings, rememberRoles, rolesFor, saveSettings, type Settings } from '../src/settings.ts';
 import { setLegacyConverter } from '../src/state.ts';
@@ -44,8 +45,9 @@ function guardPath(p: string): string {
 }
 
 ipcMain.handle('runs:list', () => manager.list());
-ipcMain.handle('runs:new', async (_e, repo: string, request: string, templateId: string, roles: Record<string, string>) => {
-  const id = await manager.create(repo, request, templateId, roles);
+ipcMain.handle('models:list', () => modelNames().map((name) => ({ name, tools: !!modelInfo(name)?.tools })));
+ipcMain.handle('runs:new', async (_e, repo: string, request: string, templateId: string, roles: Record<string, string>, opts?: { params?: Record<string, string>; budgetUsd?: number }) => {
+  const id = await manager.create(repo, request, templateId, roles, opts);
   // 记住这个模板上次用的模型，下次新建时默认选上
   await rememberRoles(templateId, roles);
   return id;
@@ -54,7 +56,7 @@ ipcMain.handle('templates:list', async (): Promise<TemplateView[]> => {
   const settings = await loadSettings();
   return (await listTemplates(codePack)).map((t) => {
     const mine = rolesFor(settings, t.id);
-    return { id: t.id, name: t.name, description: t.description, builtin: t.builtin, error: t.error, roles: t.roles.map((r) => ({ ...r, default: mine[r.name] ?? r.default })) };
+    return { id: t.id, name: t.name, description: t.description, builtin: t.builtin, error: t.error, params: t.params, budgetUsd: t.budgetUsd, roles: t.roles.map((r) => ({ ...r, default: mine[r.name] ?? r.default })) };
   });
 });
 ipcMain.handle('templates:check', async (_e, templateId: string, roles: Record<string, string>) => {

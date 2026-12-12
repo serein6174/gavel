@@ -98,6 +98,8 @@ export interface TemplateInfo {
   name: string;
   description?: string;
   roles: { name: string; label: string; default: string }[];
+  params: { name: string; label: string; default?: string }[];
+  budgetUsd?: number;
   builtin: boolean;
   dir: string;
   // 模板有问题时这里是原因，其余字段尽量给出
@@ -121,9 +123,12 @@ export async function listTemplates(pack: Pack): Promise<TemplateInfo[]> {
       if (!existsSync(join(dir, 'template.yaml'))) continue;
       try {
         const t = await loadTemplate(dir, pack);
-        out.set(id, { id, name: t.name, description: t.description, roles: Object.entries(t.roles).map(([name, r]) => ({ name, label: r.label ?? name, default: r.default })), builtin, dir });
+        out.set(id, { id, name: t.name, description: t.description, roles: Object.entries(t.roles).map(([name, r]) => ({ name, label: r.label ?? name, default: r.default })),
+          params: Object.entries(t.params).filter(([k]) => k !== 'request').map(([name, p]) => ({ name, label: p.label ?? name, default: p.default })),
+          budgetUsd: t.limits?.budget_usd, builtin, dir,
+        });
       } catch (e: any) {
-        out.set(id, { id, name: id, roles: [], builtin, dir, error: e?.message ?? String(e) });
+        out.set(id, { id, name: id, roles: [], params: [], builtin, dir, error: e?.message ?? String(e) });
       }
     }
   }

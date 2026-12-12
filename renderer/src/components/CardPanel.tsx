@@ -9,7 +9,7 @@ import { Editor } from './Editor.tsx';
 // 换文件时整个重建视图，避免新视图先拿到上一个文件的内容
 const artifactKey = (a: Artifact) => (a.kind === 'review' || a.kind === 'verify' ? a.json : a.path);
 
-type Pending = { action: Action; text: string; issues: string[] };
+type Pending = { action: Action; text: string; issues: string[]; reason?: string };
 
 export function Artifacts({ artifacts, layout, version = 0 }: { artifacts: Artifact[]; layout?: 'compare'; version?: number }) {
   const [tab, setTab] = useState(0);
@@ -60,7 +60,8 @@ export function CardPanel({ run, card }: { run: RunView; card: DecisionCard }) {
 
   const click = async (action: Action) => {
     if (action.danger && !confirm(`确定「${action.label}」？`)) return;
-    if (!action.input) return submit({ key: action.key });
+    // 带原因标签的动作先展开，让你顺手点一个原因（可以不点）
+    if (!action.input && !action.reasons?.length) return submit({ key: action.key });
     if (action.input === 'edit') return setEditing({ action, content: await api.readFile(action.editPath!) });
     setPending({ action, text: '', issues: card.issues ?? [] });
   };
@@ -75,8 +76,9 @@ export function CardPanel({ run, card }: { run: RunView; card: DecisionCard }) {
   const confirmPending = () => {
     if (!pending) return;
     const { action } = pending;
-    if (action.input === 'issues') return submit({ key: action.key, issues: pending.issues, text: pending.text });
-    return submit({ key: action.key, text: pending.text });
+    if (action.input === 'issues') return submit({ key: action.key, issues: pending.issues, text: pending.text, reason: pending.reason });
+    if (!action.input) return submit({ key: action.key, reason: pending.reason });
+    return submit({ key: action.key, text: pending.text, reason: pending.reason });
   };
 
   const btn = 'rounded-md px-3 py-1.5 text-sm transition disabled:opacity-40';
@@ -88,6 +90,11 @@ export function CardPanel({ run, card }: { run: RunView; card: DecisionCard }) {
       <div className="flex items-center gap-3 border-b border-line px-5 py-3">
         <h2 className="font-semibold text-accent">{editing ? `编辑：${editing.action.label.replace(/^(直接)?编辑/, '')}` : card.title}</h2>
       </div>
+      {card.why && !editing && (
+        <div className="shrink-0 border-b border-warn/40 bg-warn/10 px-5 py-2 text-sm text-warn">
+          <span className="font-medium">叫你的原因：</span>{card.why}
+        </div>
+      )}
       {showSummary && !editing && <pre className="max-h-32 shrink-0 overflow-auto border-b border-line px-5 py-2 font-mono text-xs text-mute">{card.summary}</pre>}
 
       <div className="min-h-0 flex-1">
@@ -110,7 +117,18 @@ export function CardPanel({ run, card }: { run: RunView; card: DecisionCard }) {
               ))}
             </div>
           )}
-          {pending.action.input === 'back' ? (
+          {!!pending.action.reasons?.length && (
+            <div className="mb-2 flex flex-wrap items-center gap-2">
+              <span className="text-xs text-mute">原因（可不选）</span>
+              {pending.action.reasons.map((r) => (
+                <button key={r} className={`rounded-full border px-2.5 py-0.5 text-xs ${pending.reason === r ? 'border-accent bg-accent-dim/30 text-accent' : 'border-line text-mute hover:text-ink'}`}
+                  onClick={() => setPending({ ...pending, reason: pending.reason === r ? undefined : r })}>
+                  {r}
+                </button>
+              ))}
+            </div>
+          )}
+          {!pending.action.input ? null : pending.action.input === 'back' ? (
             <div className="flex flex-wrap gap-2">
               {(card.backTo ?? []).map((st) => (
                 <button key={st} className={`${btn} border border-line hover:border-accent-dim`} disabled={busy} onClick={() => submit({ key: pending.action.key, stage: st })}>

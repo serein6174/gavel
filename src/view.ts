@@ -29,6 +29,8 @@ export interface RunView {
   notices: Notice[];
   error?: string;
   costUsd: number;
+  // 花费上限，没有就不限
+  budgetUsd?: number;
   // 角色 → 模型
   roles: Record<string, string>;
   branch: string;
@@ -46,6 +48,10 @@ export interface TemplateView {
   description?: string;
   // 角色和它默认用的模型（已经套上了你上次的选择）
   roles: { name: string; label: string; default: string }[];
+  // 除需求之外的参数，新建时可以改
+  params: { name: string; label: string; default?: string }[];
+  // 模板里写的花费上限（美元）
+  budgetUsd?: number;
   builtin: boolean;
   // 模板写错了时的原因，这种模板不能用
   error?: string;
@@ -64,7 +70,9 @@ export interface GavelApi {
   listTemplates(): Promise<TemplateView[]>;
   // 检查角色选的模型是否满足模板的约束：errors 不能开始，warnings 只是提醒
   checkRoles(templateId: string, roles: Record<string, string>): Promise<{ errors: string[]; warnings: string[] }>;
-  newRun(repo: string, request: string, templateId: string, roles: Record<string, string>): Promise<string>;
+  newRun(repo: string, request: string, templateId: string, roles: Record<string, string>, opts?: { params?: Record<string, string>; budgetUsd?: number }): Promise<string>;
+  // 可以绑到角色上的模型：两个命令行代理，加上设置里登记的接口模型
+  listModels(): Promise<{ name: string; tools: boolean }[]>;
   resume(id: string): Promise<void>;
   answer(id: string, a: Answer): Promise<void>;
   chat(id: string, text: string | null): Promise<void>;

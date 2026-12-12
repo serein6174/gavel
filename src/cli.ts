@@ -17,6 +17,8 @@ const USAGE = `用法：
   gavel run [选项] <仓库路径> [需求]   新建一次运行（需求不写则交互输入）
       --template <编号>               用哪个流程模板，默认 default
       --role <角色>=<模型>            指定某个角色用哪个模型，可以写多次
+      --param <参数>=<值>             模板里除需求之外的参数，可以写多次
+      --budget <美元>                 花费上限，到了会停下来问
   gavel resume [运行id]               继续某次运行（默认最近一次未完成的）
   gavel list                          列出所有运行
   gavel templates                     列出可用的流程模板
@@ -28,6 +30,8 @@ const USAGE = `用法：
 async function cmdRun(args: string[]) {
   let template = 'default';
   const roles: Record<string, string> = {};
+  const params: Record<string, string> = {};
+  let budgetUsd: number | undefined;
   const rest: string[] = [];
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--template') template = args[++i] ?? '';
@@ -35,6 +39,13 @@ async function cmdRun(args: string[]) {
       const [k, v] = (args[++i] ?? '').split('=');
       if (!k || !v) throw new Error('--role 的写法是 <角色>=<模型>，比如 --role reviewer=codex');
       roles[k] = v;
+    } else if (args[i] === '--param') {
+      const [k, ...v] = (args[++i] ?? '').split('=');
+      if (!k || !v.length) throw new Error('--param 的写法是 <参数>=<值>，比如 --param test_command="npm test"');
+      params[k] = v.join('=');
+    } else if (args[i] === '--budget') {
+      budgetUsd = Number(args[++i]);
+      if (!(budgetUsd > 0)) throw new Error('--budget 后面写一个大于 0 的数字（美元）');
     } else rest.push(args[i]);
   }
   const [repoArg, ...reqParts] = rest;
@@ -44,7 +55,7 @@ async function cmdRun(args: string[]) {
   const dir = templateDir(template);
   const known = dir ? Object.keys((await loadTemplate(dir, codePack)).roles) : [];
   const remembered = Object.fromEntries(Object.entries(rolesFor(await loadSettings(), template)).filter(([k]) => known.includes(k)));
-  const run = await createRun(repoArg, request, template, { ...remembered, ...roles });
+  const run = await createRun(repoArg, request, template, { ...remembered, ...roles }, { params, budgetUsd });
   const w = run.workspace;
   console.log(c.dim(`运行 ${run.id}　模板 ${template}　仓库 ${w.repo}　基线 ${w.baseBranch}@${w.baseSha.slice(0, 8)}`));
   await drive(run, new TerminalDesk());

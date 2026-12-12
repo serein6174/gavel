@@ -12,6 +12,7 @@ export class TerminalDesk implements Desk {
 
   async decide(_s: RunRef, card: DecisionCard): Promise<Answer> {
     for (;;) {
+      if (card.why) console.log('\n' + c.yellow(`叫你的原因：${card.why}`));
       if (card.summary) console.log('\n' + card.summary);
       for (const a of card.artifacts) {
         if (a.kind === 'review' || a.kind === 'verify') console.log('\n' + (await readFile(a.md, 'utf8')));
@@ -26,12 +27,18 @@ export class TerminalDesk implements Desk {
       const view = k.startsWith('v') ? views[Number(k.slice(1)) - 1] : undefined;
       if (view && 'path' in view) { page(view.path); continue; }
       const act = card.actions.find((a) => a.key === k)!;
+      // 可以顺手选一个原因，回车跳过
+      let reason: string | undefined;
+      if (act.reasons?.length) {
+        const rk = await choose('原因（留给以后的统计）', [...act.reasons.map((r, i) => ({ key: String(i + 1), label: r })), { key: '0', label: '跳过' }]);
+        reason = rk === '0' ? undefined : act.reasons[Number(rk) - 1];
+      }
       switch (act.input) {
         case 'edit':
           editFile(act.editPath!);
           return { key: k };
         case 'text':
-          return { key: k, text: await askMultiline(act.inputPrompt ?? '你的意见') };
+          return { key: k, reason, text: await askMultiline(act.inputPrompt ?? '你的意见') };
         case 'issues':
           // 终端不逐条挑选，全部带上，可补充意见
           return { key: k, issues: card.issues ?? [], text: await askMultiline(act.inputPrompt ?? '补充意见（可留空）') };
@@ -45,7 +52,7 @@ export class TerminalDesk implements Desk {
           return { key: k, stage: prev[Number(bk) - 1] };
         }
         default:
-          return { key: k };
+          return { key: k, reason };
       }
     }
   }

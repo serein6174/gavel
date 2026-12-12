@@ -106,3 +106,17 @@ test('某次运行的模板副本坏了：list 里单独标出来，其他运行
   assert.match(out, new RegExp(`${id} {2}无法读取 {2}`));
   assert.match(out, /完成 {2}gavel-test-repo-\S+ {2}好的运行/);
 });
+
+test('--param 和 --budget：传给流程；终端里会显示叫你的原因', () => {
+  cpSync(join(import.meta.dirname, '..', 'fixtures', 'templates', 'checked'), join(USER_TEMPLATES, 'checked'), { recursive: true });
+  const repo = makeRepo();
+  useFakeWith(passOnly);
+  // 检查命令永远失败、上限 2 轮：两次「只允许这一次」，到上限后叫人，选「仍然继续」并跳过原因，最后不合并
+  const r = gavel(['run', '--template', 'checked', '--param', 'check_command=exit 7', '--budget', '3', repo, '需求'], 'o\no\ny\n0\nn\n');
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /允许「检查」执行这条命令吗？[\s\S]*exit 7/);
+  assert.match(r.out, /叫你的原因：已经循环 2 轮，到了上限 2 轮。检查没有通过（退出码 7）/);
+  assert.match(r.out, /原因（留给以后的统计）/);
+  assert.match(gavel(['run', '--budget', 'abc', repo, '需求']).out, /--budget 后面写一个大于 0 的数字/);
+  assert.match(gavel(['run', '--template', 'checked', '--param', 'nope=1', repo, '需求']).out, /模板里没有参数 nope/);
+});

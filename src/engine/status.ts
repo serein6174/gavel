@@ -22,6 +22,8 @@ export interface StageView {
   // 有几个模型参与、人是否亲自参与（对话、交付）
   models: number;
   human: boolean;
+  // 这一步什么时候叫你
+  gate: StageSpec['gate'];
   status: StageStatus;
 }
 
@@ -44,7 +46,7 @@ export function stageViews(run: RunV2, t: Template): StageView[] {
     else if (node?.final !== undefined) status = 'stale';
     const human = s.kind === 'chat' || s.kind === 'deliver';
     const models = s.kind === 'deliver' || s.kind === 'run' ? 0 : (s.roles?.length ?? 1);
-    return { id: s.id, name: s.name, kind: s.kind, desc: desc(s), models, human, status };
+    return { id: s.id, name: s.name, kind: s.kind, desc: desc(s), models, human, gate: s.gate, status };
   });
 }
 
