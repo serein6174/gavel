@@ -9,11 +9,11 @@ import { HOME, STAGE_NAMES, listRuns, loadState } from './store.ts';
 import { askMultiline, c } from './ui.ts';
 
 const USAGE = `用法：
-  paiban run <仓库路径> [需求]   新建一次运行（需求不写则交互输入）
-  paiban resume [运行id]         继续某次运行（默认最近一次未完成的）
-  paiban list                    列出所有运行
+  gavel run <仓库路径> [需求]   新建一次运行（需求不写则交互输入）
+  gavel resume [运行id]         继续某次运行（默认最近一次未完成的）
+  gavel list                    列出所有运行
 
-数据目录：${HOME}（可用 PAIBAN_HOME 覆盖）`;
+数据目录：${HOME}（可用 GAVEL_HOME 覆盖）`;
 
 async function cmdRun(repoArg: string | undefined, reqParts: string[]) {
   if (!repoArg) throw new Error(USAGE);
@@ -40,7 +40,7 @@ async function cmdList() {
 
 process.on('SIGINT', () => {
   killAll();
-  console.log(c.yellow('\n已中断。用 paiban resume 从当前阶段继续。'));
+  console.log(c.yellow('\n已中断。用 gavel resume 从当前阶段继续。'));
   process.exit(130);
 });
 

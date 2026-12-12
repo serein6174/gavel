@@ -38,7 +38,10 @@ export interface RunState {
   decisions: Decision[];
 }
 
-export const HOME = process.env.PAIBAN_HOME ?? join(homedir(), '.paiban');
+// 数据目录 ~/.gavel；改名前的 ~/.paiban 还在、新目录还没建时继续用旧目录，避免打断进行中的运行
+const LEGACY_HOME = join(homedir(), '.paiban');
+const DEFAULT_HOME = join(homedir(), '.gavel');
+export const HOME = process.env.GAVEL_HOME ?? (!existsSync(DEFAULT_HOME) && existsSync(LEGACY_HOME) ? LEGACY_HOME : DEFAULT_HOME);
 export const runDir = (id: string) => join(HOME, 'runs', id);
 export const stageDir = (s: RunState, stage: StageId) => join(runDir(s.id), `${STAGES.indexOf(stage) + 1}-${stage}`);
 

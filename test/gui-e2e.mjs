@@ -1,11 +1,11 @@
 // 桌面版端到端（隐藏窗口，会真实调用模型，约 10 分钟）：
-// PAIBAN_HOME=<临时目录> node test/gui-e2e.mjs <截图目录> <测试仓库> <需求>
+// GAVEL_HOME=<临时目录> node test/gui-e2e.mjs <截图目录> <测试仓库> <需求>
 import { _electron as electron } from 'playwright-core';
 import { join } from 'node:path';
 
 const [out, repo, request] = process.argv.slice(2);
 const LONG = { timeout: 15 * 60 * 1000 };
-const app = await electron.launch({ args: ['.'], cwd: new URL('..', import.meta.url).pathname, env: { ...process.env, PAIBAN_HIDDEN: '1' } });
+const app = await electron.launch({ args: ['.'], cwd: new URL('..', import.meta.url).pathname, env: { ...process.env, GAVEL_HIDDEN: '1' } });
 const page = await app.firstWindow();
 page.on('pageerror', (e) => console.log('page error:', e.message));
 let n = 0;

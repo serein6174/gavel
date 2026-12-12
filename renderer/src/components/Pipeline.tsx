@@ -13,7 +13,7 @@ function Cube({ state }: { state: 'done' | 'active' | 'todo' }) {
   );
 }
 
-export function Pipeline({ run }: { run: RunView }) {
+export function Pipeline({ run, viewing, onView }: { run: RunView; viewing?: string; onView?: (stage: string) => void }) {
   const cur = run.stage === 'done' ? STAGES.length : STAGES.indexOf(run.stage);
   return (
     <div className="border-b border-line px-6 pb-4 pt-2">
@@ -21,8 +21,11 @@ export function Pipeline({ run }: { run: RunView }) {
         {STAGES.map((st, i) => {
           const state = i < cur ? 'done' : i === cur ? 'active' : 'todo';
           const cubes = st === 'plan' ? 2 : 1;
+          // 已经过的阶段可以点开查看当时的产出
+          const clickable = i < cur || (i === cur && !!run.card);
           return (
-            <div key={st} className="flex flex-col items-center gap-1.5">
+            <div key={st} onClick={() => clickable && onView?.(st)} title={clickable ? '查看这一步的产出' : undefined}
+              className={`flex flex-col items-center gap-1.5 rounded-lg py-1 ${clickable ? 'cursor-pointer hover:bg-panel2' : ''} ${viewing === st ? 'bg-panel2 ring-1 ring-accent-dim' : ''}`}>
               <div className={`text-sm font-semibold ${state === 'todo' ? 'text-mute' : 'text-ink'}`}>
                 <span className="mr-1.5 text-accent">0{i + 1}</span>
                 {STAGE_NAMES[st]}

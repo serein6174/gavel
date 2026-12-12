@@ -1,4 +1,4 @@
-// 个人设置：~/.paiban/settings.json，命令行与桌面版共用。
+// 个人设置：~/.gavel/settings.json，命令行与桌面版共用。
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { commands } from './agents.ts';

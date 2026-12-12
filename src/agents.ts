@@ -108,7 +108,7 @@ async function callClaude(c: AgentCall): Promise<AgentResult> {
 }
 
 async function callCodex(c: AgentCall): Promise<AgentResult> {
-  const tmp = await mkdtemp(join(tmpdir(), 'paiban-codex-'));
+  const tmp = await mkdtemp(join(tmpdir(), 'gavel-codex-'));
   try {
     const out = join(tmp, 'last.txt');
     const sandbox = c.access === 'write' ? 'workspace-write' : 'read-only';

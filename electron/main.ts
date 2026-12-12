@@ -4,14 +4,14 @@ import { join, resolve } from 'node:path';
 import { killAll } from '../src/agents.ts';
 import type { Answer } from '../src/desk.ts';
 import { applySettings, loadSettings, saveSettings, type AgentAssign, type Settings } from '../src/settings.ts';
-import { HOME } from '../src/store.ts';
+import { HOME, type StageId } from '../src/store.ts';
 import type { RunView } from '../src/view.ts';
 import { checkEnv, loadLoginEnv } from './env.ts';
 import { RunManager } from './run-manager.ts';
 
 let win: BrowserWindow | undefined;
 // 自动化测试用：不显示窗口、不占 Dock，避免抢焦点
-const hidden = !!process.env.PAIBAN_HIDDEN;
+const hidden = !!process.env.GAVEL_HIDDEN;
 const manager = new RunManager((v: RunView) => win?.webContents.send('run', v));
 manager.onWaitingChange = (waiting) => app.dock?.setBadge(waiting.length ? String(waiting.length) : '');
 
@@ -24,7 +24,7 @@ function createWindow() {
     show: !hidden,
     backgroundColor: '#0a0d0d',
     titleBarStyle: 'hiddenInset',
-    title: '拍板',
+    title: 'Gavel',
     webPreferences: { preload: join(import.meta.dirname, '../preload/index.cjs'), sandbox: false },
   });
   win.on('closed', () => { win = undefined; });
@@ -42,6 +42,7 @@ ipcMain.handle('runs:list', () => manager.list());
 ipcMain.handle('runs:new', (_e, repo: string, request: string, agents: AgentAssign) => manager.create(repo, request, agents));
 ipcMain.handle('runs:resume', (_e, id: string) => manager.resume(id));
 ipcMain.handle('runs:answer', (_e, id: string, a: Answer) => manager.answer(id, a));
+ipcMain.handle('runs:artifacts', (_e, id: string, stage: StageId) => manager.stageArtifacts(id, stage));
 ipcMain.handle('runs:chat', (_e, id: string, text: string | null) => manager.chat(id, text));
 ipcMain.handle('repo:pick', async () => {
   const r = await dialog.showOpenDialog(win!, { properties: ['openDirectory'], title: '选择 git 仓库' });
@@ -70,11 +71,12 @@ app.on('window-all-closed', () => {
 
 let quitting = false;
 app.on('before-quit', (e) => {
-  const n = manager.activeCount();
-  if (quitting || n === 0) { killAll(); return; }
+  // 只有模型正在干活时才提示；停在等你拍板的运行，退出后可以原样继续
+  const n = manager.runningCount();
+  if (quitting || n === 0 || hidden) { killAll(); return; }
   const r = dialog.showMessageBoxSync({
     type: 'warning',
-    message: `有 ${n} 个运行正在进行`,
+    message: `有 ${n} 个运行的模型正在干活`,
     detail: '退出会中断它们，之后可以在应用里继续。',
     buttons: ['退出', '取消'],
     defaultId: 1,

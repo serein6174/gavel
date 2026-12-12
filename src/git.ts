@@ -26,7 +26,7 @@ export async function resetTo(wt: string, ref: string) {
 export async function commitAll(wt: string, msg: string): Promise<boolean> {
   await git(wt, 'add', '-A');
   if ((await git(wt, 'diff', '--cached', '--name-only')) === '') return false;
-  await git(wt, '-c', 'user.name=paiban', '-c', 'user.email=paiban@localhost', 'commit', '-q', '--no-verify', '-m', msg);
+  await git(wt, '-c', 'user.name=gavel', '-c', 'user.email=gavel@localhost', 'commit', '-q', '--no-verify', '-m', msg);
   return true;
 }
 

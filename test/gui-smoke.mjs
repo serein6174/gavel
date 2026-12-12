@@ -3,7 +3,7 @@ import { _electron as electron } from 'playwright-core';
 import { join } from 'node:path';
 
 const out = process.argv[2] ?? '.';
-const app = await electron.launch({ args: ['.'], cwd: new URL('..', import.meta.url).pathname, env: { ...process.env, PAIBAN_HIDDEN: '1' } });
+const app = await electron.launch({ args: ['.'], cwd: new URL('..', import.meta.url).pathname, env: { ...process.env, GAVEL_HIDDEN: '1' } });
 const page = await app.firstWindow();
 page.on('console', (m) => m.type() === 'error' && console.log('console error:', m.text()));
 page.on('pageerror', (e) => console.log('page error:', e.message));

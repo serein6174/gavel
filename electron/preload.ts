@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { PaibanApi, RunView } from '../src/view.ts';
+import type { GavelApi, RunView } from '../src/view.ts';
 
-const api: PaibanApi = {
+const api: GavelApi = {
   listRuns: () => ipcRenderer.invoke('runs:list'),
   newRun: (repo, request, agents) => ipcRenderer.invoke('runs:new', repo, request, agents),
   resume: (id) => ipcRenderer.invoke('runs:resume', id),
@@ -14,6 +14,7 @@ const api: PaibanApi = {
   getSettings: () => ipcRenderer.invoke('settings:get'),
   saveSettings: (s) => ipcRenderer.invoke('settings:save', s),
   checkEnv: (ping) => ipcRenderer.invoke('env:check', ping),
+  stageArtifacts: (id, stage) => ipcRenderer.invoke('runs:artifacts', id, stage),
   onRun: (cb) => {
     const h = (_e: unknown, v: RunView) => cb(v);
     ipcRenderer.on('run', h);
@@ -21,4 +22,4 @@ const api: PaibanApi = {
   },
 };
 
-contextBridge.exposeInMainWorld('paiban', api);
+contextBridge.exposeInMainWorld('gavel', api);

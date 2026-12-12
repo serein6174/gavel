@@ -1,8 +1,8 @@
 // 主进程推给界面的运行视图，以及双方共用的 IPC 类型。界面只引用类型。
 import type { AgentKind } from './agents.ts';
-import type { Answer, CardStage, DecisionCard, NoticeLevel, ProgressEvent } from './desk.ts';
+import type { Answer, Artifact, CardStage, DecisionCard, NoticeLevel, ProgressEvent } from './desk.ts';
 import type { AgentAssign, Settings } from './settings.ts';
-import type { RunState } from './store.ts';
+import type { RunState, StageId } from './store.ts';
 
 // running 模型在干活；waiting 等拍板；chat 创意阶段等你回复；paused 未在运行（可继续）
 export type RunStatus = 'running' | 'waiting' | 'chat' | 'paused' | 'error' | 'done';
@@ -30,6 +30,8 @@ export interface RunView {
   merged: boolean;
 }
 
+export interface StageArtifacts { artifacts: Artifact[]; layout?: 'compare' }
+
 export interface EnvCheck {
   agent: AgentKind;
   path: string;
@@ -38,7 +40,7 @@ export interface EnvCheck {
   error?: string;
 }
 
-export interface PaibanApi {
+export interface GavelApi {
   listRuns(): Promise<RunView[]>;
   newRun(repo: string, request: string, agents: AgentAssign): Promise<string>;
   resume(id: string): Promise<void>;
@@ -51,5 +53,6 @@ export interface PaibanApi {
   getSettings(): Promise<Settings & { env: { claudeConfigDir?: string } }>;
   saveSettings(s: Settings): Promise<void>;
   checkEnv(ping: boolean): Promise<EnvCheck[]>;
+  stageArtifacts(id: string, stage: StageId): Promise<StageArtifacts>;
   onRun(cb: (v: RunView) => void): () => void;
 }

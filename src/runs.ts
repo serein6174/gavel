@@ -11,7 +11,7 @@ export async function createRun(repoArg: string, request: string, agents: AgentA
     id, repo, request,
     baseSha: await g.headSha(repo).catch(() => { throw new Error('仓库还没有任何提交'); }),
     baseBranch: await g.currentBranch(repo),
-    branch: `paiban/${id}`,
+    branch: `gavel/${id}`,
     worktree: join(HOME, 'worktrees', `${basename(repo)}-${id}`),
     stage: 'brief',
     agents: { ...agents },

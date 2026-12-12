@@ -23,3 +23,31 @@ body { background: var(--color-bg); color: var(--color-ink); font-family: var(--
 ::-webkit-scrollbar-thumb { background: var(--color-line); border-radius: 4px; }
 @keyframes pulse-ring { 0%, 100% { opacity: 1 } 50% { opacity: .45 } }
 .pulse { animation: pulse-ring 1.6s ease-in-out infinite; }
+
+/* Markdown 正文 */
+.md { font-size: 13.5px; line-height: 1.75; color: var(--color-ink); }
+.md > *:first-child { margin-top: 0; }
+.md h1 { font-size: 1.35em; font-weight: 650; margin: 1.2em 0 .6em; color: var(--color-accent); }
+.md h2 { font-size: 1.15em; font-weight: 650; margin: 1.4em 0 .5em; padding-bottom: .3em; border-bottom: 1px solid var(--color-line); }
+.md h3 { font-size: 1.02em; font-weight: 650; margin: 1.2em 0 .4em; }
+.md p { margin: .6em 0; }
+.md ul, .md ol { margin: .5em 0; padding-left: 1.4em; }
+.md ul { list-style: disc; }
+.md ol { list-style: decimal; }
+.md li { margin: .2em 0; }
+.md li::marker { color: var(--color-mute); }
+.md strong { color: #fff; font-weight: 650; }
+.md a { color: var(--color-accent); }
+.md code { font-family: var(--font-mono); font-size: .88em; background: var(--color-panel2); padding: .1em .35em; border-radius: 4px; }
+.md pre { background: var(--color-bg); border: 1px solid var(--color-line); border-radius: 6px; padding: .8em 1em; overflow-x: auto; margin: .8em 0; }
+.md pre code { background: none; padding: 0; font-size: 12px; line-height: 1.6; }
+.md table { border-collapse: collapse; margin: .8em 0; font-size: .92em; display: block; overflow-x: auto; }
+.md th, .md td { border: 1px solid var(--color-line); padding: .4em .7em; text-align: left; vertical-align: top; }
+.md th { background: var(--color-panel2); font-weight: 600; }
+.md blockquote { border-left: 3px solid var(--color-accent-dim); padding-left: 1em; color: var(--color-mute); margin: .8em 0; }
+.md hr { border: none; border-top: 1px solid var(--color-line); margin: 1.4em 0; }
+
+/* 代码改动（覆盖 react-diff-view 默认浅色） */
+.diff { --diff-background-color: var(--color-bg); --diff-text-color: var(--color-ink); --diff-font-family: var(--font-mono); --diff-selection-background-color: #24605a55; --diff-gutter-insert-background-color: #1d3b2a; --diff-gutter-delete-background-color: #45221f; --diff-gutter-selected-background-color: #24605a; --diff-code-insert-background-color: #15291e; --diff-code-delete-background-color: #2e1715; --diff-code-insert-edit-background-color: #1f4a32; --diff-code-delete-edit-background-color: #5a2a25; --diff-omit-gutter-line-color: var(--color-line); font-size: 12px; }
+.diff .diff-gutter { color: var(--color-mute); }
+.diff-hunk-header { background: var(--color-panel2); color: var(--color-mute); }

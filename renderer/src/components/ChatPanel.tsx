@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { RunView } from '../../../src/view.ts';
 import { api } from '../api.ts';
+import { Markdown } from './Markdown.tsx';
 
 export function ChatPanel({ run }: { run: RunView }) {
   const [text, setText] = useState('');
@@ -21,9 +22,9 @@ export function ChatPanel({ run }: { run: RunView }) {
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
         {run.chat.map((m, i) => (
           <div key={i} className={`flex ${m.who === 'me' ? 'justify-end' : ''}`}>
-            <div className={`max-w-[85%] whitespace-pre-wrap rounded-lg px-4 py-2.5 text-sm leading-relaxed ${m.who === 'me' ? 'bg-accent-dim/60' : 'bg-panel2'}`}>
-              {m.text}
-            </div>
+            {m.who === 'me'
+              ? <div className="max-w-[85%] whitespace-pre-wrap rounded-lg bg-accent-dim/60 px-4 py-2.5 text-sm leading-relaxed">{m.text}</div>
+              : <div className="max-w-[92%] rounded-lg bg-panel2 px-5 py-3"><Markdown text={m.text} /></div>}
           </div>
         ))}
         {!ready && run.status === 'running' && <div className="pulse text-sm text-mute">模型思考中…</div>}

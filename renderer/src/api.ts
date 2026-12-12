@@ -1,10 +1,10 @@
-import type { PaibanApi } from '../../src/view.ts';
+import type { GavelApi } from '../../src/view.ts';
 
 declare global {
-  interface Window { paiban: PaibanApi }
+  interface Window { gavel: GavelApi }
 }
 
-export const api = window.paiban;
+export const api = window.gavel;
 
 export const STAGES = ['brief', 'plan', 'review', 'exec', 'verify'] as const;
 export const STAGE_NAMES: Record<string, string> = { brief: '创意', plan: '规划', review: '评审', exec: '主笔', verify: '复核', done: '完成' };

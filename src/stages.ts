@@ -283,7 +283,7 @@ class Stages {
       desk.notice(s, 'info', `工作区：${s.worktree}（分支 ${s.branch}）`);
       const r = await this.run('exec', `exec-${s.execAttempt}`, { agent: s.agents.exec, cwd: s.worktree, access: 'write', system: P.EXEC_SYSTEM, prompt, resume });
       s.execSession = r.sessionId;
-      const committed = await g.commitAll(s.worktree, `paiban: 主笔第 ${s.execAttempt} 轮`);
+      const committed = await g.commitAll(s.worktree, `gavel: 主笔第 ${s.execAttempt} 轮`);
       if (!committed) desk.notice(s, 'warn', '本轮没有产生代码改动');
       await appendFile(logFile, `\n\n# 第 ${s.execAttempt} 轮${s.fixIssues ? '（修复复核问题）' : ''}\n\n${r.text}\n`);
       await writeFile(patch, await g.diff(s.worktree, s.baseSha));
@@ -394,7 +394,7 @@ class Stages {
       desk.notice(s, 'error', `仓库有未提交的改动，先处理后再手动合并：git merge --no-ff ${s.branch}`);
       return;
     }
-    await g.git(s.repo, 'merge', '--no-ff', '-m', `paiban: ${s.request.split('\n')[0].slice(0, 60)}`, s.branch);
+    await g.git(s.repo, 'merge', '--no-ff', '-m', `gavel: ${s.request.split('\n')[0].slice(0, 60)}`, s.branch);
     await decide(s, 'verify', 'merged', cur);
     desk.notice(s, 'ok', `已合并。可清理工作区：git worktree remove ${s.worktree}`);
   }

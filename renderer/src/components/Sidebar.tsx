@@ -20,7 +20,7 @@ export function Sidebar({ runs, page, onPage }: { runs: RunView[]; page: Page; o
   return (
     <aside className="drag flex w-64 shrink-0 flex-col border-r border-line bg-panel">
       <div className="h-11" />
-      <div className="px-4 pb-3 text-lg font-semibold tracking-wide text-accent">拍板</div>
+      <div className="px-4 pb-3 text-lg font-semibold tracking-wide text-accent">Gavel</div>
       <div className="px-2">
         <button className={`${item} ${page.kind === 'new' ? 'bg-panel2 text-accent' : 'text-ink hover:bg-panel2'}`} onClick={() => onPage({ kind: 'new' })}>
           ＋ 新建运行

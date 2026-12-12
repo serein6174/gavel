@@ -1,12 +1,13 @@
 // 管理所有运行：每个运行一个 GuiDesk，决策卡和对话输入挂起等待界面回答。
+import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
-import type { Answer, CardStage, DecisionCard, Desk, NoticeLevel, ProgressEvent } from '../src/desk.ts';
+import type { Answer, Artifact, CardStage, DecisionCard, Desk, NoticeLevel, ProgressEvent } from '../src/desk.ts';
 import { createRun } from '../src/runs.ts';
 import type { AgentAssign } from '../src/settings.ts';
 import { drive } from '../src/stages.ts';
-import { listRuns, loadState, stageDir, type RunState } from '../src/store.ts';
-import type { ChatMsg, Notice, RunStatus, RunView } from '../src/view.ts';
+import { listRuns, loadState, stageDir, type RunState, type StageId } from '../src/store.ts';
+import type { ChatMsg, Notice, RunStatus, RunView, StageArtifacts } from '../src/view.ts';
 
 const MAX_LOG = 400;
 const MAX_NOTICES = 50;
@@ -186,6 +187,28 @@ export class RunManager {
     };
   }
 
+  // 某阶段已有的产出，供界面查看历史
+  stageArtifacts(id: string, stage: StageId): StageArtifacts {
+    const s = this.runs.get(id)!.state;
+    const d = stageDir(s, stage);
+    const f = (n: string) => join(d, n);
+    const md = (label: string, n: string): Artifact => ({ kind: 'markdown', label, path: f(n) });
+    let list: Artifact[] = [];
+    let layout: 'compare' | undefined;
+    if (stage === 'brief') list = [md('方向简报', 'brief.md'), md('对话记录', 'chat.md')];
+    if (stage === 'plan') { list = [md(`方案 A（${s.agents.planA}）`, 'plan-A.md'), md(`方案 B（${s.agents.planB}）`, 'plan-B.md')]; layout = 'compare'; }
+    if (stage === 'review') {
+      list = [
+        existsSync(f('review.json')) ? { kind: 'review', label: '评审结果', json: f('review.json'), md: f('review.md') } : md('评审结果', 'review.md'),
+        md('定稿方案', 'plan-final.md'),
+      ];
+    }
+    if (stage === 'exec') list = [{ kind: 'diff', label: '代码改动', path: f('diff.patch') }, md('执行日志', 'exec-log.md')];
+    if (stage === 'verify') list = [{ kind: 'verify', label: '复核报告', json: f('verify.json'), md: f('verify.md') }];
+    const artifacts = list.filter((a) => existsSync(a.kind === 'review' || a.kind === 'verify' ? a.json : a.path));
+    return { artifacts, layout: artifacts.length >= 2 ? layout : undefined };
+  }
+
   // 运行目录和各运行的工作区、仓库之内的文件才允许界面读写
   allowedPath(p: string, home: string): boolean {
     if (p.startsWith(home + '/')) return true;
@@ -193,7 +216,7 @@ export class RunManager {
     return false;
   }
 
-  activeCount() {
-    return [...this.runs.values()].filter((l) => l.active).length;
+  runningCount() {
+    return [...this.runs.values()].filter((l) => l.active && l.status === 'running').length;
   }
 }
