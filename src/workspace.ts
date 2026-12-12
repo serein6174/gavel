@@ -1,0 +1,81 @@
+// 工作区：积木干活的那个可写、可回退的目录。引擎只认这个接口，不直接碰 git。
+import { existsSync } from 'node:fs';
+import { basename, join, resolve } from 'node:path';
+import * as g from './git.ts';
+import { HOME } from './store.ts';
+
+export interface WorkspaceRef {
+  kind: 'git';
+  repo: string;
+  baseSha: string;
+  baseBranch: string;
+  branch: string;
+  path: string;
+}
+
+export interface Workspace {
+  ref: WorkspaceRef;
+  // 工作区不存在时创建
+  ensure(): Promise<void>;
+  head(): Promise<string>;
+  isClean(): Promise<boolean>;
+  // 回到某个版本，未跟踪的文件一并清掉
+  resetTo(rev: string): Promise<void>;
+  // 把所有改动存成一个版本；没有改动返回 null
+  commit(message: string): Promise<string | null>;
+  // 相对起点的全部改动
+  diff(): Promise<string>;
+  diffStat(): Promise<string>;
+  // 交付：合并进仓库当前分支
+  deliver(message: string): Promise<{ ok: true } | { ok: false; reason: string }>;
+  // 卡片上显示的「合并到哪」
+  targetLabel(): Promise<string>;
+  // 交付动作的说明，显示在按钮上
+  deliverHint(): string;
+}
+
+class GitWorkspace implements Workspace {
+  ref: WorkspaceRef;
+  constructor(ref: WorkspaceRef) {
+    this.ref = ref;
+  }
+
+  async ensure() {
+    if (!existsSync(this.ref.path)) await g.addWorktree(this.ref.repo, this.ref.path, this.ref.branch, this.ref.baseSha);
+  }
+  head() { return g.headSha(this.ref.path); }
+  isClean() { return g.isClean(this.ref.path); }
+  resetTo(rev: string) { return g.resetTo(this.ref.path, rev); }
+  async commit(message: string) {
+    return (await g.commitAll(this.ref.path, message)) ? g.headSha(this.ref.path) : null;
+  }
+  diff() { return g.diff(this.ref.path, this.ref.baseSha); }
+  diffStat() { return g.diffStat(this.ref.path, this.ref.baseSha); }
+  targetLabel() { return g.currentBranch(this.ref.repo); }
+  deliverHint() { return `git merge --no-ff ${this.ref.branch}`; }
+
+  async deliver(message: string): Promise<{ ok: true } | { ok: false; reason: string }> {
+    if (!(await g.isClean(this.ref.repo))) {
+      return { ok: false, reason: `仓库有未提交的改动，先处理后再手动合并：${this.deliverHint()}` };
+    }
+    await g.git(this.ref.repo, 'merge', '--no-ff', '-m', message, this.ref.branch);
+    return { ok: true };
+  }
+}
+
+export function openWorkspace(ref: WorkspaceRef): Workspace {
+  return new GitWorkspace(ref);
+}
+
+// 为一次运行准备 git 工作区的描述（真正创建目录在第一次要写的时候）
+export async function createGitWorkspace(repoArg: string, runId: string): Promise<WorkspaceRef> {
+  const repo = await g.repoRoot(resolve(repoArg)).catch(() => { throw new Error(`不是 git 仓库：${repoArg}`); });
+  return {
+    kind: 'git',
+    repo,
+    baseSha: await g.headSha(repo).catch(() => { throw new Error('仓库还没有任何提交'); }),
+    baseBranch: await g.currentBranch(repo),
+    branch: `gavel/${runId}`,
+    path: join(HOME, 'worktrees', `${basename(repo)}-${runId}`),
+  };
+}

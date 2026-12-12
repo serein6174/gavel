@@ -1,17 +1,21 @@
 #!/usr/bin/env node
-import { basename } from 'node:path';
+import { basename, resolve } from 'node:path';
 import { killAll } from './agents.ts';
 import { drive } from './stages.ts';
 import { TerminalDesk } from './terminal-desk.ts';
 import { createRun } from './runs.ts';
 import { applySettings, loadSettings } from './settings.ts';
 import { HOME, STAGE_NAMES, listRuns, loadState } from './store.ts';
+import { codePack } from './packs/code/index.ts';
+import { loadTemplate } from './template/load.ts';
+import { order } from './template/validate.ts';
 import { askMultiline, c } from './ui.ts';
 
 const USAGE = `用法：
   gavel run <仓库路径> [需求]   新建一次运行（需求不写则交互输入）
   gavel resume [运行id]         继续某次运行（默认最近一次未完成的）
   gavel list                    列出所有运行
+  gavel template check <目录>   检查一份流程模板写得对不对
 
 数据目录：${HOME}（可用 GAVEL_HOME 覆盖）`;
 
@@ -38,6 +42,12 @@ async function cmdList() {
   }
 }
 
+async function cmdTemplate(sub: string | undefined, dir: string | undefined) {
+  if (sub !== 'check' || !dir) throw new Error(USAGE);
+  const t = await loadTemplate(resolve(dir), codePack);
+  console.log(c.green(`通过：${t.name}（${order(t).map((s) => s.name).join(' → ')}）`));
+}
+
 process.on('SIGINT', () => {
   killAll();
   console.log(c.yellow('\n已中断。用 gavel resume 从当前阶段继续。'));
@@ -50,6 +60,7 @@ try {
   if (cmd === 'run') await cmdRun(rest[0], rest.slice(1));
   else if (cmd === 'resume') await cmdResume(rest[0]);
   else if (cmd === 'list') await cmdList();
+  else if (cmd === 'template') await cmdTemplate(rest[0], rest[1]);
   else console.log(USAGE);
   process.exit(0);
 } catch (e: any) {

@@ -16,6 +16,7 @@ const stubPack: Pack = {
   name: 'stub',
   types: Object.fromEntries(['text', 'brief', 'plan', 'scores', 'changeset', 'findings'].map((t) => [t, { label: t, file: `${t}.md`, view: 'markdown' as const }])),
   prompts: names(['brief-system', 'brief-finalize', 'plan-system', 'plan', 'judge-system', 'judge-merge', 'execute-system', 'execute', 'fix', 'verify-system', 'verify', 'execute-from-request', 'verify-from-request']),
+  judge: { schema: () => ({}), render: () => '', final: () => '' },
 };
 
 const FIXTURES = join(import.meta.dirname, '..', 'fixtures', 'templates');
