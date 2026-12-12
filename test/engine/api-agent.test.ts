@@ -4,10 +4,10 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
-import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { after, before, test } from 'node:test';
-import { runReadTool } from '../../src/api-tools.ts';
+import { runReadTool, runTool } from '../../src/api-tools.ts';
 import { callAgent } from '../../src/agents.ts';
 import { cleanApiModel, registerApiModels } from '../../src/models.ts';
 import { codePack } from '../../src/packs/code/index.ts';
@@ -82,14 +82,14 @@ test('密钥没设、接口报错、让它碰仓库：都给出说得清的错�
   process.env.TEST_API_KEY = 'wrong';
   await assert.rejects(call(), /接口返回 401/);
   process.env.TEST_API_KEY = 'sk-test';
-  await assert.rejects(call({ access: 'write' }), /目前只能读文件，不能改文件、跑命令/);
   await assert.rejects(callAgent({ agent: 'nobody', cwd: '/', access: 'none', prompt: 'x' }), /不认识的模型 nobody/);
 });
 
-test('角色绑定：接口模型能当评审、能当只读的复核；不能当主笔，也不能当要跑命令的复核', async () => {
+test('角色绑定：接口模型能当评审、主笔、只读的复核；不能当要跑命令的复核', async () => {
   const t = await loadTemplate(join(BUILTIN_TEMPLATES, 'default'), codePack);
   assert.deepEqual(checkBindings(t, resolveRoles(t, { judge: 'deepseek', ideator: 'deepseek', planner_b: 'deepseek' })), { errors: [], warnings: [] });
-  assert.match(checkBindings(t, resolveRoles(t, { author: 'deepseek' })).errors[0], /「主笔」要改文件.*目前只能读不能改/);
+  // 主笔可以用接口模型（它能写文件，但不能跑命令）
+  assert.deepEqual(checkBindings(t, resolveRoles(t, { author: 'deepseek', reviewer: 'codex' })).errors, []);
   assert.match(checkBindings(t, resolveRoles(t, { reviewer: 'deepseek' })).errors[0], /「复核」要跑命令.*把这一步的 access 改成 read/);
   // 写文档的复核是只读的，接口模型可以当
   const doc = await loadTemplate(join(BUILTIN_TEMPLATES, 'doc-quick'), codePack);
@@ -228,4 +228,46 @@ test('带工具时也能要结构化输出：中间几轮读文件，最后一�
   const r = await call({ cwd: dir, access: 'read', schema: { type: 'object', required: ['verdict'] } });
   assert.deepEqual(r.structured, { verdict: 'pass' });
   assert.equal(requests[0].body.response_format, undefined, '带着工具时不要求 JSON 模式');
+});
+
+test('写文件、改文件：限制在工作目录之内，不能碰 .git，只读的步骤里一律拒绝', async () => {
+  const dir = project();
+  mkdirSync(join(dir, '.git'));
+  const w = (name: string, args: object) => runTool(dir, name, JSON.stringify(args), true);
+  assert.equal(await w('write_file', { path: 'docs/新文件.md', content: '一\n二\n' }), '已写入 docs/新文件.md（3 行）');
+  assert.equal(readFileSync(join(dir, 'docs', '新文件.md'), 'utf8'), '一\n二\n');
+  assert.equal(await w('edit_file', { path: 'src/calc.js', old: 'return a + b;', new: 'return a + b + 0; // $& 不该被当成替换符号' }), '已修改 src/calc.js');
+  assert.match(readFileSync(join(dir, 'src', 'calc.js'), 'utf8'), /return a \+ b \+ 0; \/\/ \$& 不该被当成替换符号/);
+
+  assert.match(await w('edit_file', { path: 'src/calc.js', old: '不存在的原文', new: 'x' }), /^出错：在 src\/calc.js 里没有找到 old 这段原文/);
+  writeFileSync(join(dir, 'dup.txt'), 'a\na\n');
+  assert.match(await w('edit_file', { path: 'dup.txt', old: 'a', new: 'b' }), /^出错：old 这段在 dup.txt 里出现了 2 次/);
+
+  const outside = mkdtempSync(join(tmpdir(), 'gavel-test-outside-'));
+  symlinkSync(outside, join(dir, 'escape'));
+  for (const path of ['../x.txt', '/tmp/gavel-x.txt', 'escape/x.txt', 'escape/sub/x.txt']) {
+    assert.match(await w('write_file', { path, content: 'x' }), /^出错：只能访问工作目录里面的内容/, path);
+  }
+  assert.ok(!existsSync(join(outside, 'x.txt')) && !existsSync(join(outside, 'sub')));
+  assert.match(await w('write_file', { path: '.git/config', content: 'x' }), /^出错：不能改 \.git 里的东西/);
+  assert.match(await w('write_file', { path: 'src', content: 'x' }), /^出错：src 是目录/);
+
+  assert.equal(await runTool(dir, 'write_file', JSON.stringify({ path: 'a.txt', content: 'x' }), false), '出错：这一步只能看，不能改文件');
+  assert.ok(!existsSync(join(dir, 'a.txt')));
+});
+
+test('要动手的步骤：给它读和写的工具，不给跑命令；接口不支持工具时直接报错', async () => {
+  const dir = project();
+  requests.length = 0;
+  replies = [toolCall('c1', 'read_file', { path: 'src/calc.js' }), toolCall('c2', 'write_file', { path: 'src/sub.js', content: 'export const sub = (a, b) => a - b;\n' }), '加了减法。测试没有跑，留给后面的步骤。'];
+  const events: string[] = [];
+  const r = await call({ cwd: dir, access: 'write', onEvent: (kind: string, text: string) => events.push(`${kind}:${text}`) });
+  assert.equal(r.text, '加了减法。测试没有跑，留给后面的步骤。');
+  assert.deepEqual(requests[0].body.tools.map((t: any) => t.function.name), ['list_dir', 'read_file', 'search', 'write_file', 'edit_file']);
+  assert.match(requests[0].body.messages[0].content, /你不能执行命令/);
+  assert.equal(readFileSync(join(dir, 'src', 'sub.js'), 'utf8'), 'export const sub = (a, b) => a - b;\n');
+  assert.deepEqual(events.slice(0, 2), ['tool:读 src/calc.js', 'file:写 src/sub.js']);
+
+  raw.push({ status: 400, body: '{"error":"tools is not supported"}' });
+  await assert.rejects(call({ cwd: dir, access: 'write' }), /不支持工具调用（返回 400），没法改文件/);
 });

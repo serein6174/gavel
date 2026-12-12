@@ -1,7 +1,8 @@
-// 给走接口的模型用的只读工具：列目录、读文件、搜内容。模型说要用哪个，我们替它做了再把结果给它。
+// 给走接口的模型用的工具：列目录、读文件、搜内容，以及（要动手的步骤才给）写文件、改文件。
+// 模型说要用哪个，我们替它做了再把结果给它。
 // 所有路径都限制在这次调用的工作目录之内。
-import { readdir, readFile, realpath, stat } from 'node:fs/promises';
-import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { mkdir, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 // 按 OpenAI 的 function calling 格式描述工具
 export const READ_TOOLS = [
@@ -47,6 +48,38 @@ export const READ_TOOLS = [
   },
 ] as const;
 
+// 要动手的步骤额外给这两个
+export const WRITE_TOOLS = [
+  {
+    type: 'function',
+    function: {
+      name: 'write_file',
+      description: '新建一个文件，或者整个覆盖一个已有的文件。改已有文件里的一小段请用 edit_file。',
+      parameters: {
+        type: 'object',
+        properties: { path: { type: 'string', description: '文件路径，相对当前工作目录' }, content: { type: 'string', description: '文件的完整内容' } },
+        required: ['path', 'content'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'edit_file',
+      description: '把文件里的一段文字换成另一段。old 必须和文件里的原文一字不差（含缩进和换行），并且在文件里只出现一次；不止一处就多带几行上下文。',
+      parameters: {
+        type: 'object',
+        properties: {
+          path: { type: 'string', description: '文件路径，相对当前工作目录' },
+          old: { type: 'string', description: '要被替换的原文' },
+          new: { type: 'string', description: '替换成的内容' },
+        },
+        required: ['path', 'old', 'new'],
+      },
+    },
+  },
+] as const;
+
 // 这些目录又大又没用，列目录和搜索都跳过
 const SKIP = new Set(['.git', 'node_modules', '.venv', '__pycache__', 'dist', 'out', 'build', '.next', 'target']);
 const MAX_FILE = 2 * 1024 * 1024;
@@ -54,11 +87,22 @@ const MAX_RESULT = 30_000;
 
 const clip = (s: string) => (s.length > MAX_RESULT ? `${s.slice(0, MAX_RESULT)}\n…（太长，后面的没有显示。缩小范围再试）` : s);
 
-// 把模型给的路径解析到工作目录之内；想往外跑（.. 、绝对路径、指向外面的链接）就拒绝
+// 把模型给的路径解析到工作目录之内；想往外跑（.. 、绝对路径、指向外面的链接）就拒绝。
+// 路径可以还不存在（要新建的文件）：这时看它最近的、已经存在的那一级目录实际指向哪里
 async function inside(cwd: string, path: string): Promise<string> {
   const root = await realpath(cwd);
   const target = resolve(root, path || '.');
-  const real = await realpath(target).catch(() => target);
+  let existing = target;
+  const rest: string[] = [];
+  for (;;) {
+    const real = await realpath(existing).catch(() => null);
+    if (real !== null) { existing = real; break; }
+    const parent = dirname(existing);
+    if (parent === existing) break;
+    rest.unshift(existing.slice(parent.length).replace(/^[\\/]/, ''));
+    existing = parent;
+  }
+  const real = join(existing, ...rest);
   for (const p of [target, real]) {
     const r = relative(root, p);
     if (r.startsWith('..') || isAbsolute(r)) throw new Error(`只能访问工作目录里面的内容，${path} 在外面`);
@@ -132,14 +176,49 @@ async function search(cwd: string, args: { pattern?: string; path?: string; ext?
   return clip(hits.join('\n') + (hits.length >= 200 ? '\n…（只显示前 200 处，缩小范围再试）' : ''));
 }
 
-// 执行一次工具调用。出错不抛出，而是把原因作为结果告诉模型，让它自己换个办法
-export async function runReadTool(cwd: string, name: string, rawArgs: string): Promise<string> {
+// 写之前的检查：路径在工作目录之内，而且不是版本库自己的文件
+async function writable(cwd: string, path: unknown): Promise<string> {
+  if (typeof path !== 'string' || !path.trim()) throw new Error('要给出 path');
+  const file = await inside(cwd, path);
+  const rel = relative(await realpath(cwd), file).split(sep);
+  if (rel.includes('.git')) throw new Error('不能改 .git 里的东西，版本由外部流程负责');
+  return file;
+}
+
+async function writeFileTool(cwd: string, args: { path?: string; content?: string }): Promise<string> {
+  const file = await writable(cwd, args.path);
+  if (typeof args.content !== 'string') throw new Error('要给出 content');
+  if ((await stat(file).catch(() => null))?.isDirectory()) throw new Error(`${args.path} 是目录`);
+  await mkdir(dirname(file), { recursive: true });
+  await writeFile(file, args.content);
+  return `已写入 ${args.path}（${args.content.split('\n').length} 行）`;
+}
+
+async function editFileTool(cwd: string, args: { path?: string; old?: string; new?: string }): Promise<string> {
+  const file = await writable(cwd, args.path);
+  if (typeof args.old !== 'string' || !args.old) throw new Error('要给出 old（要被替换的原文）');
+  if (typeof args.new !== 'string') throw new Error('要给出 new');
+  const text = await readFile(file, 'utf8');
+  const count = text.split(args.old).length - 1;
+  if (count === 0) throw new Error(`在 ${args.path} 里没有找到 old 这段原文。先用 read_file 看一下现在的内容，注意缩进和换行要一字不差`);
+  if (count > 1) throw new Error(`old 这段在 ${args.path} 里出现了 ${count} 次，不知道改哪一处。多带几行上下文让它只出现一次`);
+  await writeFile(file, text.replace(args.old, () => args.new!));
+  return `已修改 ${args.path}`;
+}
+
+// 执行一次工具调用。出错不抛出，而是把原因作为结果告诉模型，让它自己换个办法。
+// write：这一步是否允许改文件；不允许时写类工具一律拒绝（即使模型自己编出了调用）
+export async function runTool(cwd: string, name: string, rawArgs: string, write = false): Promise<string> {
   let args: any;
   try { args = rawArgs ? JSON.parse(rawArgs) : {}; } catch { return '出错：参数不是合法的 JSON'; }
   try {
     if (name === 'list_dir') return await listDir(cwd, args);
     if (name === 'read_file') return await readFileTool(cwd, args);
     if (name === 'search') return await search(cwd, args);
+    if (name === 'write_file' || name === 'edit_file') {
+      if (!write) return '出错：这一步只能看，不能改文件';
+      return name === 'write_file' ? await writeFileTool(cwd, args) : await editFileTool(cwd, args);
+    }
     return `出错：没有名为 ${name} 的工具`;
   } catch (e: any) {
     return `出错：${e?.code === 'ENOENT' ? `找不到 ${args?.path ?? ''}` : (e?.message ?? e)}`;
@@ -153,5 +232,10 @@ export function describeTool(name: string, rawArgs: string): string {
   if (name === 'read_file') return `读 ${a.path ?? ''}`;
   if (name === 'list_dir') return `看目录 ${a.path ?? '.'}`;
   if (name === 'search') return `搜 ${a.pattern ?? ''}${a.path ? ` 于 ${a.path}` : ''}`;
+  if (name === 'write_file') return `写 ${a.path ?? ''}`;
+  if (name === 'edit_file') return `改 ${a.path ?? ''}`;
   return name;
 }
+
+// 只读场合的简写
+export const runReadTool = (cwd: string, name: string, rawArgs: string) => runTool(cwd, name, rawArgs, false);

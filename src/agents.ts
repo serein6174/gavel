@@ -58,7 +58,6 @@ export async function callAgent(c: AgentCall): Promise<AgentResult> {
   if (c.agent === 'codex') return callCodex(c);
   const m = modelInfo(c.agent);
   if (!m?.api) throw new Error(`不认识的模型 ${c.agent}。走接口的模型要先在设置文件的 apiModels 里登记`);
-  if (c.access === 'write') throw new Error(`模型 ${c.agent} 走的是接口，目前只能读文件，不能改文件、跑命令，所以不能用在要动手的步骤上`);
   const abort = new AbortController();
   aborts.add(abort);
   return callApi(c, m.api, abort.signal).finally(() => aborts.delete(abort));

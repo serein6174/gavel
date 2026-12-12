@@ -6,7 +6,7 @@ import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { AgentCall, AgentResult } from './agents.ts';
 import type { ApiModel } from './models.ts';
-import { describeTool, READ_TOOLS, runReadTool } from './api-tools.ts';
+import { describeTool, READ_TOOLS, runTool, WRITE_TOOLS } from './api-tools.ts';
 import { HOME } from './store.ts';
 
 type Msg =
@@ -14,8 +14,9 @@ type Msg =
   | { role: 'assistant'; content: string | null; tool_calls?: { id: string; type: 'function'; function: { name: string; arguments: string } }[] }
   | { role: 'tool'; tool_call_id: string; content: string };
 
-// 一次调用里最多让模型用多少轮工具。到了就不再给工具，要它直接回答，免得没完没了地读下去
+// 一次调用里最多让模型用多少轮工具。到了就不再给工具，要它直接回答，免得没完没了地转下去
 const MAX_TOOL_ROUNDS = 40;
+const MAX_WRITE_ROUNDS = 120;
 
 const sessionFile = (id: string) => join(HOME, 'sessions', `${id}.json`);
 
@@ -37,10 +38,14 @@ export async function callApi(c: AgentCall, m: ApiModel, signal?: AbortSignal): 
   if (c.resume) {
     try { messages = JSON.parse(await readFile(sessionFile(c.resume), 'utf8')); } catch { /* 记录丢了就当新对话 */ }
   }
-  // 允许读的步骤给它只读工具；模型能看的范围就是这次调用的工作目录
-  let useTools = c.access === 'read';
+  // 允许读的步骤给它只读工具，要动手的步骤再加上写文件、改文件；模型能碰的范围就是这次调用的工作目录
+  const canWrite = c.access === 'write';
+  let useTools = c.access !== 'none';
+  const tools = canWrite ? [...READ_TOOLS, ...WRITE_TOOLS] : READ_TOOLS;
   if (!messages.length) {
-    const about = useTools ? `你可以用工具查看当前工作目录里的文件（list_dir 列目录、read_file 读文件、search 搜内容），需要了解现状时先看再答。你不能修改任何文件。` : '';
+    const about = !useTools ? ''
+      : canWrite ? '你可以用工具查看和修改当前工作目录里的文件（list_dir 列目录、read_file 读文件、search 搜内容、write_file 新建或整个覆盖、edit_file 改其中一段）。先看清现状再动手；改完用 read_file 确认。你不能执行命令：测试等检查由后续的步骤负责，不要假装跑过。'
+      : '你可以用工具查看当前工作目录里的文件（list_dir 列目录、read_file 读文件、search 搜内容），需要了解现状时先看再答。你不能修改任何文件。';
     const system = [c.system, about].filter(Boolean).join('\n\n');
     if (system) messages.push({ role: 'system', content: system });
   }
@@ -64,7 +69,7 @@ export async function callApi(c: AgentCall, m: ApiModel, signal?: AbortSignal): 
       headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
       body: JSON.stringify({
         model: m.model, messages,
-        ...(useTools ? { tools: READ_TOOLS } : {}),
+        ...(useTools ? { tools } : {}),
         // 带着工具时不要求 JSON 模式：有的接口两样不能同时用，而且中间几轮本来就不是 JSON
         ...(jsonMode && !useTools ? { response_format: { type: 'json_object' } } : {}),
       }),
@@ -81,6 +86,8 @@ export async function callApi(c: AgentCall, m: ApiModel, signal?: AbortSignal): 
     if (!res.ok && useTools && [400, 404, 422, 501].includes(res.status)) {
       // 这个接口或这个模型不支持工具调用：退回到只看提示词，并让人知道
       useTools = false;
+      // 要动手的步骤没有工具就什么都做不了，不能悄悄退回
+      if (canWrite) throw fail(`模型 ${m.name} 的接口不支持工具调用（返回 ${res.status}），没法改文件，这一步请换一个模型：${body.slice(0, 200)}`);
       c.onEvent?.('text', `模型 ${m.name} 的接口不支持工具调用，这一步它读不了文件，只能根据给它的内容回答`);
       ({ res, body } = await post());
     }
@@ -109,12 +116,14 @@ export async function callApi(c: AgentCall, m: ApiModel, signal?: AbortSignal): 
       }
       messages.push({ role: 'assistant', content: msg.content ?? null, tool_calls: calls.map((t) => ({ id: t.id, type: 'function', function: t.function })) });
       for (const t of calls) {
-        c.onEvent?.('tool', describeTool(t.function.name, t.function.arguments));
-        messages.push({ role: 'tool', tool_call_id: t.id, content: await runReadTool(c.cwd, t.function.name, t.function.arguments) });
+        const result = await runTool(c.cwd, t.function.name, t.function.arguments, canWrite);
+        const wrote = /^(write|edit)_file$/.test(t.function.name) && !result.startsWith('出错');
+        c.onEvent?.(wrote ? 'file' : 'tool', describeTool(t.function.name, t.function.arguments));
+        messages.push({ role: 'tool', tool_call_id: t.id, content: result });
       }
-      if (++rounds >= MAX_TOOL_ROUNDS) {
+      if (++rounds >= (canWrite ? MAX_WRITE_ROUNDS : MAX_TOOL_ROUNDS)) {
         useTools = false;
-        messages.push({ role: 'user', content: '你已经查看了很多内容，不能再用工具了。请根据已经看到的直接给出最终回答。' });
+        messages.push({ role: 'user', content: canWrite ? '工具用得太多，不能再用了。请直接汇报已经完成了什么、还剩什么没做。' : '你已经查看了很多内容，不能再用工具了。请根据已经看到的直接给出最终回答。' });
       }
     }
     if (!c.schema) break;
