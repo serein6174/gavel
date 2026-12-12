@@ -13,7 +13,7 @@ import { runSandboxed, sandboxAvailable } from '../../src/sandbox.ts';
 import { makeRepo } from './helpers.ts';
 import { ScriptedDesk } from './scripted-desk.ts';
 import { callAgent } from '../../src/agents.ts';
-import { cleanApiModel, registerApiModels } from '../../src/models.ts';
+import { cleanApiModel, cleanProvider, modelInfo, modelNames, providerAliases, registerApiModels } from '../../src/models.ts';
 import { codePack } from '../../src/packs/code/index.ts';
 import { BUILTIN_TEMPLATES } from '../../src/paths.ts';
 import { loadTemplate } from '../../src/template/load.ts';
@@ -365,5 +365,28 @@ test('没有沙箱时：接口模型要跑命令先问你；可以只允许一�
     assert.deepEqual(verifyTools, ['list_dir', 'read_file', 'search', 'run_command']);
   } finally {
     delete process.env.GAVEL_NO_SANDBOX;
+  }
+});
+
+test('接入点：一把密钥下面挂多个模型；重名时前面带上接入点的名字', () => {
+  const a = cleanProvider({ name: ' 聚合 ', baseUrl: 'https://a.example/v1/', models: [{ id: 'm1' }, { id: ' m2 ' }, { id: 'm1' }, { id: '' }] });
+  assert.deepEqual(a, { name: '聚合', baseUrl: 'https://a.example/v1', keyEnv: 'GAVEL_KEY_PROVIDER', models: [{ id: 'm1' }, { id: 'm2' }] });
+  const b = cleanProvider({ name: 'Corp Gateway', baseUrl: 'http://10.0.0.1/v1', keyEnv: 'LLM_KEY', vendor: 'openai', models: [{ id: 'm1', priceIn: 1, priceOut: 2 }, { id: 'codex' }] });
+  assert.equal(cleanProvider({ name: 'Corp Gateway', baseUrl: 'http://x/v1' }).keyEnv, 'GAVEL_KEY_CORP_GATEWAY');
+  assert.throws(() => cleanProvider({ name: '', baseUrl: 'https://x/v1' }), /接入点要有一个名字/);
+  assert.throws(() => cleanProvider({ name: 'a/b', baseUrl: 'https://x/v1' }), /不能带 \//);
+  assert.throws(() => cleanProvider({ name: 'a', baseUrl: 'x' }), /接口地址要以 http/);
+
+  // m1 两边都有，codex 和自带的命令行重名：都带上接入点的名字；m2 只有一处，直接用
+  assert.deepEqual([...providerAliases([a, b]).values()], [['聚合/m1', 'm2'], ['Corp Gateway/m1', 'Corp Gateway/codex']]);
+  registerApiModels([], [a, b]);
+  try {
+    assert.deepEqual(modelNames(), ['claude', 'codex', '聚合/m1', 'm2', 'Corp Gateway/m1', 'Corp Gateway/codex']);
+    const m = modelInfo('Corp Gateway/m1')!;
+    assert.deepEqual([m.tools, m.vendor, m.api!.model, m.api!.baseUrl, m.api!.keyEnv, m.api!.priceOut], [false, 'openai', 'm1', 'http://10.0.0.1/v1', 'LLM_KEY', 2]);
+    assert.equal(modelInfo('m2')!.vendor, '聚合');
+    assert.equal(modelInfo('codex')!.tools, true, '自带的命令行不会被同名的接口模型盖掉');
+  } finally {
+    registerApiModels([]);
   }
 });

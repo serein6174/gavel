@@ -54,6 +54,8 @@ export interface Answer {
 }
 
 export interface ProgressEvent {
+  // 哪一步的（积木编号）
+  stage?: string;
   label: string;
   kind: 'start' | 'tool' | 'cmd' | 'file' | 'text';
   text: string;

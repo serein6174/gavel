@@ -29,9 +29,8 @@ export function App() {
     <div className="flex h-full">
       <Sidebar runs={Object.values(runs)} page={page} onPage={setPage} />
       <main className="flex min-w-0 flex-1 flex-col">
-        <div className="drag h-9 shrink-0" />
         <div className="min-h-0 flex-1 overflow-hidden">
-          {page.kind === 'new' && <NewRun onCreated={(id) => setPage({ kind: 'run', id })} />}
+          {page.kind === 'new' && <NewRun onCreated={(id) => setPage({ kind: 'run', id })} onManage={() => setPage({ kind: 'templates' })} />}
           {page.kind === 'todos' && <TodosPage runs={runs} onOpenRun={(id) => setPage({ kind: 'run', id })} />}
           {page.kind === 'templates' && <TemplatesPage />}
           {page.kind === 'settings' && <SettingsPage />}

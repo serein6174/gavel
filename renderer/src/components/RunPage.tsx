@@ -1,129 +1,194 @@
-import { useEffect, useState } from 'react';
-import type { RunView, StageArtifacts } from '../../../src/view.ts';
-import { api, stageLabel, STATUS_TEXT } from '../api.ts';
+// 运行页：从上到下是一条线程——你的需求、每一步谁做了什么、要你定的地方；输入框一直在底下。
+import { useEffect, useRef, useState } from 'react';
+import type { ProgressEvent } from '../../../src/desk.ts';
+import type { RunView, StageArtifacts, StageView } from '../../../src/view.ts';
+import { api } from '../api.ts';
 import { Artifacts, CardPanel } from './CardPanel.tsx';
-import { ChatPanel } from './ChatPanel.tsx';
-import { LogPanel } from './LogPanel.tsx';
-import { Btw } from './Btw.tsx';
 import { Flow } from './Flow.tsx';
+import { Markdown } from './Markdown.tsx';
 
-const STATUS_COLOR: Record<string, string> = {
-  running: 'text-accent', waiting: 'text-accent', chat: 'text-accent', paused: 'text-mute', error: 'text-bad', done: 'text-accent-dim',
-};
+const clean = (e: any) => String(e?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+const VERB: Record<string, string> = { tool: '', cmd: '$', file: '改', text: '' };
 
 export function RunPage({ run }: { run: RunView }) {
   const canResume = run.status === 'paused' || run.status === 'error';
   const current = run.stages.find((s) => s.id === run.stage);
-  // 对话积木在没出卡片前显示对话；其余时间有卡片就显示卡片
-  const showChat = current?.kind === 'chat' && !run.card;
   // 主笔动过手之后才有工作区可看
   const hasWorkspace = run.stages.some((s) => s.kind === 'execute' && s.status !== 'pending');
-  const [viewing, setViewing] = useState<string | null>(null);
-  const [side, setSide] = useState<'log' | 'btw'>('log');
-  // 点当前阶段等于回到当前
-  const onView = (st: string) => setViewing(st === run.stage ? null : st);
+  // 哪几步的产出展开着
+  const [open, setOpen] = useState<string[]>([]);
+  const bottom = useRef<HTMLDivElement>(null);
+  const follow = useRef(true);
+  const toggle = (id: string) => setOpen((o) => (o.includes(id) ? o.filter((x) => x !== id) : [...o, id]));
+  // 点流程图上的一步：展开它的产出并滚过去
+  const onView = (id: string) => {
+    if (id !== run.stage || !run.card) setOpen((o) => (o.includes(id) ? o : [...o, id]));
+    requestAnimationFrame(() => document.querySelector(`[data-block="${id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  };
+
+  // 有新内容时跟到底；用户往上翻了就不再跟
+  useEffect(() => { if (follow.current) bottom.current?.scrollIntoView({ block: 'end' }); },
+    [run.log.length, run.chat.length, run.btw?.length, run.btw?.at(-1)?.a, run.card?.title, run.status, run.stage]);
+
+  const shown = run.stages.filter((s) => s.status !== 'pending' || s.id === run.stage);
+  const meta = [run.repoName, run.templateName, `$${run.costUsd.toFixed(2)}${run.budgetUsd ? ` / $${run.budgetUsd.toFixed(2)}` : ''}`].filter(Boolean).join(' · ');
 
   return (
     <div className="flex h-full flex-col">
-      <header className="flex items-start gap-4 px-6 pb-3">
-        <div className="min-w-0 flex-1">
-          <div className="flex items-baseline gap-3">
-            <h1 className="text-lg font-semibold">{run.repoName}</h1>
-            {run.templateName && <span className="rounded border border-line px-1.5 py-0.5 text-xs text-mute">{run.templateName}</span>}
-            <span className={`text-sm ${STATUS_COLOR[run.status]}`}>{STATUS_TEXT[run.status]}</span>
-            <span className="text-xs text-mute">${run.costUsd.toFixed(2)}{run.budgetUsd ? ` / 上限 $${run.budgetUsd.toFixed(2)}` : ''}</span>
-          </div>
-          <p className="mt-0.5 truncate text-sm text-mute" title={run.request}>{run.request}</p>
-        </div>
-        <div className="flex shrink-0 gap-2">
-          {canResume && (
-            <button className="rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-bg hover:brightness-110" onClick={() => api.resume(run.id)}>
-              {run.status === 'error' ? '重试本阶段' : '继续'}
-            </button>
-          )}
-          {hasWorkspace && (
-            <button className="rounded-md border border-line px-3 py-1.5 text-sm text-mute hover:text-ink" onClick={() => api.openPath(run.worktree).catch(() => {})}>
-              打开工作区
-            </button>
-          )}
-        </div>
+      <header className="flex min-h-[49px] items-center gap-3 border-b border-line px-5 py-2">
+        <h1 className="truncate text-sm font-semibold" title={run.request}>{run.request.split('\n')[0] || run.repoName}</h1>
+        <span className="shrink-0 whitespace-nowrap text-xs text-mute">{meta}</span>
+        <span className="flex-1" />
+        {hasWorkspace && <button className="shrink-0 rounded-lg px-3 py-1 text-[13px] text-mute hover:text-ink" onClick={() => api.openPath(run.worktree).catch(() => {})}>打开工作区</button>}
+        {canResume && <button className="shrink-0 rounded-lg bg-accent px-3 py-1 text-[13px] text-bg hover:opacity-85" onClick={() => api.resume(run.id)}>{run.status === 'error' ? '重试本阶段' : '继续'}</button>}
       </header>
-      {/* 运行的流程图：同一张图上看结构和进度。老版本的主进程还没有给结构时先不画 */}
+
+      {/* 老版本的主进程还没有给流程结构时先不画 */}
       {run.outline?.length > 0 && (
-        <div className="border-b border-line px-5 pb-3">
-          <Flow outline={run.outline} live={{ stages: run.stages, current: run.stage, status: run.status, roles: run.roles, viewing: viewing ?? undefined, onView }} />
+        <div className="border-b border-line px-5 pt-3">
+          <Flow outline={run.outline} live={{ stages: run.stages, current: run.stage, status: run.status, roles: run.roles, onView }} />
         </div>
       )}
-      {run.error && (
-        <div className="mx-6 mt-3 rounded-md border border-bad/40 bg-bad/10 px-4 py-2 text-sm text-bad">
-          <span className="font-medium">出错：</span>{run.error}
+
+      <div className="min-h-0 flex-1 overflow-y-auto" onScroll={(e) => { const el = e.currentTarget; follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; }}>
+        <div className="mx-auto max-w-[880px] space-y-6 px-7 pb-6 pt-6">
+          <Bubble text={run.request} />
+          {shown.map((s) => (
+            <StageBlock key={s.id} run={run} stage={s} isCurrent={s.id === run.stage} open={open.includes(s.id)} onToggle={() => toggle(s.id)} />
+          ))}
+
+          {run.status === 'done' && <Note text={run.workspaceKind === 'folder'
+            ? (run.merged ? '已完成，成稿已经放回文件夹。' : '已完成。成稿在工作副本里，点右上角「打开工作区」能看到。')
+            : (run.merged ? '已完成并合并。' : `已完成。改动在分支 ${run.branch}。`)} />}
+          {run.error && <div className="rounded-lg border border-bad/40 bg-bad/10 px-4 py-2 text-[13px] text-bad"><b className="font-medium">出错：</b>{run.error}</div>}
+          {canResume && current && (
+            <div className="flex items-center gap-3 rounded-lg border border-line bg-panel2 px-4 py-2.5 text-[13px]">
+              <span className="min-w-0 flex-1 text-mute">{run.status === 'error' ? '上一次出错中断了。' : '这次运行停着（比如应用重启过）。'}之前的内容都在，从「{current.name}」接着来。</span>
+              <button className="shrink-0 rounded-lg bg-accent px-3 py-1 text-bg hover:opacity-85" onClick={() => api.resume(run.id)}>{current.kind === 'chat' ? '接着聊' : '继续'}</button>
+            </div>
+          )}
+
+          {(run.btw ?? []).map((m, i) => (
+            <div key={`b${i}`} className="space-y-6">
+              <Bubble text={m.q} />
+              <div data-btw>
+                <Who name="顺便问的" sub={`${m.model} · 只读，不影响正在进行的流程`} />
+                {m.a ? <Markdown text={m.a} /> : m.error ? <div className="text-[13px] text-bad">{m.error}</div> : <div className="pulse text-[13px] text-mute">在看…</div>}
+              </div>
+            </div>
+          ))}
+          <div ref={bottom} />
         </div>
-      )}
-      <div className="flex min-h-0 flex-1 gap-4 p-4 px-6">
-        <section className="min-w-0 flex-1 overflow-hidden rounded-lg border border-line bg-panel">
-          {viewing ? <History run={run} stage={viewing} onClose={() => setViewing(null)} />
-            : run.card ? <CardPanel run={run} card={run.card} /> : showChat ? <ChatPanel run={run} /> : <Idle run={run} />}
-        </section>
-        <aside className="hidden w-80 shrink-0 flex-col overflow-hidden rounded-lg border border-line bg-panel lg:flex">
-          <div className="flex shrink-0 border-b border-line text-xs">
-            {(['log', 'btw'] as const).map((k) => (
-              <button key={k} className={`px-4 py-2.5 ${side === k ? 'text-ink' : 'text-mute hover:text-ink'}`} onClick={() => setSide(k)}>
-                {k === 'log' ? '实时进度' : `顺便问一句${run.btw?.length ? `（${run.btw.length}）` : ''}`}
-              </button>
-            ))}
-          </div>
-          <div className="min-h-0 flex-1">{side === 'log' ? <LogPanel run={run} /> : <Btw run={run} />}</div>
-        </aside>
       </div>
+
+      <Composer run={run} current={current} />
     </div>
   );
 }
 
-function Idle({ run }: { run: RunView }) {
-  const text =
-    run.status === 'running' ? '模型正在干活，轮到你时这里会出现决策卡。'
-    : run.status === 'paused' ? '这个运行已暂停，点右上角「继续」从当前阶段接着跑。'
-    : run.status === 'done' ? (run.workspaceKind === 'folder'
-      ? (run.merged ? '已完成，成稿已经放回文件夹。' : '已完成。成稿在工作副本里，点右上角「打开工作区」能看到。')
-      : (run.merged ? '已完成并合并。' : `已完成。改动在分支 ${run.branch}。`))
-    : '';
-  // 等的时候不用干坐着：可以顺便问一句，不打断正在干活的模型
+const Bubble = ({ text }: { text: string }) => (
+  <div className="ml-auto w-fit max-w-[78%] whitespace-pre-wrap rounded-[14px] bg-panel2 px-3.5 py-2">{text}</div>
+);
+const Who = ({ name, sub }: { name: string; sub?: string }) => (
+  <div className="mb-1 flex items-baseline gap-2"><b className="font-semibold">{name}</b>{sub && <small className="text-xs text-mute">{sub}</small>}</div>
+);
+const Note = ({ text, tone = 'text-mute' }: { text: string; tone?: string }) => (
+  <div className={`border-l-2 border-accent-dim py-px pl-3 text-[13px] ${tone}`}>{text}</div>
+);
+
+function Activity({ ev }: { ev: ProgressEvent }) {
+  if (ev.kind === 'start') return null;
+  if (ev.kind === 'text') return <div className="text-ink/85">{ev.text}</div>;
+  return <div className="flex gap-2 text-[13px] text-mute"><span className="shrink-0">{VERB[ev.kind]}</span><span className="min-w-0 break-words font-mono text-xs leading-[1.7]">{ev.text}</span></div>;
+}
+
+// 线程里的一步：谁做的、做了什么、产出（折着）、要你定的卡片
+function StageBlock({ run, stage, isCurrent, open, onToggle }: { run: RunView; stage: StageView; isCurrent: boolean; open: boolean; onToggle: () => void }) {
+  const log = run.log.filter((e) => e.stage === stage.id);
+  const notices = run.notices.filter((n) => n.stage === stage.id);
+  const running = isCurrent && run.status === 'running';
+  const card = isCurrent ? run.card : undefined;
+  const hasOutput = stage.kind !== 'deliver' && (stage.status === 'final' || stage.status === 'stale' || stage.status === 'awaiting');
+  const state = stage.status === 'final' ? '已定' : stage.status === 'stale' ? '上游变了，要重跑' : running ? '进行中' : card ? '等你' : '';
+  // 走完的步骤只留最后几条动作，免得线程太长
+  const acts = running ? log.slice(-14) : log.slice(-4);
+
   return (
-    <div className="flex h-full flex-col">
-      <div className={`shrink-0 border-b border-line px-5 py-3 text-sm ${run.status === 'running' ? 'text-accent' : 'text-mute'}`}>
-        {run.status === 'running' && <span className="pulse mr-2 inline-block h-2 w-2 rounded-full bg-accent align-middle" />}
-        {text}
-      </div>
-      <div className="min-h-0 flex-1"><Btw run={run} roomy /></div>
+    <div data-block={stage.id} className="scroll-mt-4">
+      <Who name={stage.name} sub={[stage.desc, state].filter(Boolean).join(' · ')} />
+      {stage.kind === 'chat' && run.chat.slice(1).map((m, i) => (
+        m.who === 'me' ? <div key={i} className="my-4"><Bubble text={m.text} /></div> : <div key={i} className="my-2"><Markdown text={m.text} /></div>
+      ))}
+      {stage.kind !== 'chat' && log.length > acts.length && <div className="text-[13px] text-faint">前面还有 {log.length - acts.length} 条动作</div>}
+      {stage.kind !== 'chat' && <div className="space-y-0.5">{acts.map((e, i) => <Activity key={i} ev={e} />)}</div>}
+      {running && <div className="mt-1 flex items-center gap-2 text-[13px] text-mute"><span className="pulse h-[7px] w-[7px] rounded-full bg-go" />{stage.kind === 'chat' ? '模型在想…' : '在干活…'}</div>}
+      {notices.slice(-3).map((n, i) => <div key={i} className="mt-1.5"><Note text={n.text} tone={n.level === 'error' ? 'text-bad' : n.level === 'warn' ? 'text-warn' : 'text-mute'} /></div>)}
+
+      {hasOutput && !card && (
+        <button className="mt-1 text-[13px] text-mute hover:text-ink" onClick={onToggle}>{open ? '▾ 收起产出' : '▸ 查看产出'}</button>
+      )}
+      {open && !card && <Output run={run} stage={stage.id} />}
+      {card && <div className="mt-2"><CardPanel run={run} card={card} /></div>}
     </div>
   );
 }
 
-function History({ run, stage, onClose }: { run: RunView; stage: string; onClose: () => void }) {
+function Output({ run, stage }: { run: RunView; stage: string }) {
   const [data, setData] = useState<StageArtifacts | null>(null);
   useEffect(() => { setData(null); api.stageArtifacts(run.id, stage).then(setData); }, [run.id, stage]);
-  // 当前卡片支持回退到这一步时，提供「从这里重跑」
-  const back = run.card?.actions.find((a) => a.input === 'back');
-  const canBack = back && run.card?.backTo?.includes(stage);
   return (
-    <div className="flex h-full flex-col">
-      <div className="flex items-center gap-3 border-b border-line px-5 py-3">
-        <h2 className="font-semibold">{stageLabel(run, stage)}<span className="ml-2 text-sm font-normal text-mute">历史产出</span></h2>
-        <div className="ml-auto flex gap-2">
-          {canBack && (
-            <button className="rounded-md border border-warn/50 px-3 py-1.5 text-sm text-warn hover:bg-warn/10"
-              onClick={() => { if (confirm(`回到「${run.stages.find((s) => s.id === stage)?.name ?? stage}」重跑？这一步之后的产出会作废。`)) { api.answer(run.id, { key: back!.key, stage }); onClose(); } }}>
-              从这一步重跑
+    <div data-output={stage} className="mt-2 h-[440px] overflow-hidden rounded-xl border border-line">
+      {!data ? <div className="p-4 text-[13px] text-mute">加载中…</div>
+        : data.artifacts.length ? <Artifacts artifacts={data.artifacts} layout={data.layout} />
+        : <div className="p-4 text-[13px] text-mute">这一步还没有产出</div>}
+    </div>
+  );
+}
+
+// 底下的输入框。对话那一步轮到你时是回复模型；其余时候是「顺便问一句」，不影响流程
+function Composer({ run, current }: { run: RunView; current?: StageView }) {
+  const [text, setText] = useState('');
+  const [error, setError] = useState('');
+  const chatting = run.status === 'chat';
+  const inChat = current?.kind === 'chat' && !run.card;
+  const asking = (run.btw ?? []).some((m) => !m.a && !m.error);
+  // 对话那一步模型还在想的时候先别发，免得和它的回复岔开
+  const blocked = inChat && !chatting;
+
+  const send = () => {
+    const t = text.trim();
+    if (!t || blocked) return;
+    setText('');
+    setError('');
+    if (chatting) return void api.chat(run.id, t).catch((e) => setError(clean(e)));
+    if (asking) return;
+    // 主进程是老版本时还没有这个功能
+    if (!api.btw) return setError('重启应用之后才能用');
+    api.btw(run.id, t).catch((e) => setError(clean(e)));
+  };
+
+  const placeholder = chatting ? '回复模型…（回车发送，⇧回车换行）'
+    : blocked ? (run.status === 'running' ? '等模型回复…' : '先点上面的「接着聊」')
+    : run.status === 'running' ? '模型在干活。可以顺便问一句…'
+    : '顺便问一句…';
+  return (
+    <div className="shrink-0 px-7 pb-4">
+      <div className="mx-auto max-w-[824px] rounded-2xl border border-accent-dim bg-bg px-3 pb-2 pt-2.5 shadow-[0_2px_12px_rgba(0,0,0,.04)]">
+        <textarea aria-label={chatting ? '回复模型' : '顺便问一句'} rows={1} className="block max-h-40 min-h-[26px] w-full resize-none bg-transparent px-1 outline-none placeholder:text-faint disabled:opacity-60"
+          placeholder={placeholder} disabled={blocked} value={text} onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
+        <div className="mt-1 flex items-center gap-2">
+          <span className="px-1 text-xs text-mute">{chatting || inChat ? `和${current?.name ?? ''}的模型对话` : '问一句，不影响流程'}</span>
+          <span className="flex-1" />
+          {inChat && (
+            <button className="rounded-lg border border-accent-dim px-3 py-1 text-[13px] hover:bg-panel2 disabled:opacity-40" disabled={!chatting} onClick={() => api.chat(run.id, null)}>
+              定方向，生成简报
             </button>
           )}
-          <button className="rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-bg" onClick={onClose}>回到当前</button>
+          <button aria-label="发送" className="grid h-[30px] w-[30px] place-items-center rounded-full bg-accent text-[15px] leading-none text-bg disabled:opacity-30" disabled={!text.trim() || blocked || (!chatting && asking)} onClick={send}>↑</button>
         </div>
       </div>
-      <div className="min-h-0 flex-1">
-        {!data ? <div className="p-6 text-sm text-mute">加载中…</div>
-          : data.artifacts.length ? <Artifacts artifacts={data.artifacts} layout={data.layout} />
-          : <div className="p-6 text-sm text-mute">这一步还没有产出</div>}
-      </div>
+      {error && <div className="mx-auto mt-1 max-w-[824px] text-xs text-bad">{error}</div>}
     </div>
   );
 }

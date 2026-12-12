@@ -1,51 +1,51 @@
 import type { RunView } from '../../../src/view.ts';
 import type { Page } from '../App.tsx';
-import { stageLabel } from '../api.ts';
 
-const GROUPS: { title: string; match: (v: RunView) => boolean; dot: string }[] = [
-  { title: '等你拍板', match: (v) => v.status === 'waiting' || v.status === 'chat', dot: 'bg-accent' },
-  { title: '运行中', match: (v) => v.status === 'running', dot: 'bg-accent pulse' },
-  { title: '已暂停', match: (v) => v.status === 'paused' || v.status === 'error', dot: 'bg-mute' },
-  { title: '已完成', match: (v) => v.status === 'done', dot: 'bg-accent-dim' },
+const GROUPS: { title: string; match: (v: RunView) => boolean }[] = [
+  { title: '等你', match: (v) => v.status === 'waiting' || v.status === 'chat' },
+  { title: '进行中', match: (v) => v.status === 'running' },
+  { title: '停着的', match: (v) => v.status === 'paused' || v.status === 'error' },
+  { title: '之前的', match: (v) => v.status === 'done' },
 ];
 
-function stageTag(v: RunView) {
-  if (v.stage === 'done') return v.stages.length ? '完成' : '';
-  return stageLabel(v, v.stage);
+// 一次运行现在到哪了，一句话
+function where(v: RunView) {
+  if (!v.stages.length) return '无法读取';
+  if (v.status === 'done') return v.merged ? (v.workspaceKind === 'folder' ? '已放回' : '已合并') : '已完成';
+  return v.stages.find((s) => s.id === v.stage)?.name ?? '';
 }
 
 export function Sidebar({ runs, page, onPage }: { runs: RunView[]; page: Page; onPage: (p: Page) => void }) {
   const sorted = [...runs].sort((a, b) => b.id.localeCompare(a.id));
-  const item = 'nodrag w-full rounded-md px-3 py-2 text-left text-sm transition-colors';
+  const row = (on: boolean) => `nodrag flex w-full items-center gap-2 rounded-[7px] px-2 py-1.5 text-left transition-colors ${on ? 'bg-hover text-ink' : 'text-ink/80 hover:bg-hover'}`;
   return (
-    <aside className="drag flex w-64 shrink-0 flex-col border-r border-line bg-panel">
-      <div className="h-11" />
-      <div className="px-4 pb-3 text-lg font-semibold tracking-wide text-accent">Gavel</div>
-      <div className="px-2">
-        <button className={`${item} ${page.kind === 'new' ? 'bg-panel2 text-accent' : 'text-ink hover:bg-panel2'}`} onClick={() => onPage({ kind: 'new' })}>
-          ＋ 新建运行
-        </button>
-        <button className={`${item} ${page.kind === 'todos' ? 'bg-panel2 text-accent' : 'text-ink hover:bg-panel2'}`} onClick={() => onPage({ kind: 'todos' })}>
-          ☑ 待办
-        </button>
+    <aside className="drag flex w-[248px] shrink-0 flex-col border-r border-line bg-side px-2 pb-2">
+      <div className="h-10" />
+      <div className="flex items-center justify-between px-2 pb-2">
+        <b className="font-semibold">Gavel</b>
+        <button title="新建运行" className="nodrag grid h-7 w-7 place-items-center rounded-[7px] text-mute hover:bg-hover hover:text-ink" onClick={() => onPage({ kind: 'new' })}>＋</button>
       </div>
-      <div className="nodrag mt-3 min-h-0 flex-1 overflow-y-auto px-2">
+      <button className={row(page.kind === 'new')} onClick={() => onPage({ kind: 'new' })}>＋ 新建运行</button>
+      <button className={row(page.kind === 'todos')} onClick={() => onPage({ kind: 'todos' })}>☑ 待办</button>
+      <button className={row(page.kind === 'templates')} onClick={() => onPage({ kind: 'templates' })}>▤ 流程模板</button>
+
+      <div className="nodrag mt-1 min-h-0 flex-1 overflow-y-auto">
         {GROUPS.map((g) => {
           const list = sorted.filter(g.match);
           if (!list.length) return null;
           return (
-            <div key={g.title} className="mb-3">
-              <div className="px-3 py-1 text-xs text-mute">{g.title}（{list.length}）</div>
+            <div key={g.title}>
+              <div className="px-2 pb-1 pt-3.5 text-xs text-mute">{g.title}（{list.length}）</div>
               {list.map((v) => {
-                const active = page.kind === 'run' && page.id === v.id;
+                const on = page.kind === 'run' && page.id === v.id;
+                const dot = v.status === 'waiting' || v.status === 'chat' ? 'bg-warn' : v.status === 'running' ? 'pulse bg-go' : v.status === 'error' ? 'bg-bad' : 'bg-faint';
                 return (
-                  <button key={v.id} className={`${item} ${active ? 'bg-panel2' : 'hover:bg-panel2'}`} onClick={() => onPage({ kind: 'run', id: v.id })}>
+                  <button key={v.id} className={`block w-full rounded-[7px] px-2 py-1.5 text-left ${on ? 'bg-hover' : 'hover:bg-hover'}`} onClick={() => onPage({ kind: 'run', id: v.id })}>
                     <div className="flex items-center gap-2">
-                      <span className={`h-2 w-2 shrink-0 rounded-full ${v.status === 'error' ? 'bg-bad' : g.dot}`} />
-                      <span className="truncate font-medium">{v.repoName}</span>
-                      <span className="ml-auto shrink-0 text-xs text-mute">{stageTag(v)}</span>
+                      <span className={`h-[7px] w-[7px] shrink-0 rounded-full ${dot}`} />
+                      <span className="truncate">{v.request.split('\n')[0] || v.repoName}</span>
                     </div>
-                    <div className="mt-0.5 truncate pl-4 text-xs text-mute">{v.request.split('\n')[0]}</div>
+                    <div className="truncate pl-[15px] text-xs text-mute">{v.repoName} · {where(v)}</div>
                   </button>
                 );
               })}
@@ -53,14 +53,7 @@ export function Sidebar({ runs, page, onPage }: { runs: RunView[]; page: Page; o
           );
         })}
       </div>
-      <div className="border-t border-line p-2">
-        <button className={`${item} ${page.kind === 'templates' ? 'bg-panel2 text-accent' : 'text-mute hover:bg-panel2'}`} onClick={() => onPage({ kind: 'templates' })}>
-          ▤ 流程模板
-        </button>
-        <button className={`${item} ${page.kind === 'settings' ? 'bg-panel2 text-accent' : 'text-mute hover:bg-panel2'}`} onClick={() => onPage({ kind: 'settings' })}>
-          ⚙ 设置
-        </button>
-      </div>
+      <button className={row(page.kind === 'settings')} onClick={() => onPage({ kind: 'settings' })}>⚙ 设置</button>
     </aside>
   );
 }

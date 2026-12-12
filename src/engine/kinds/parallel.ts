@@ -41,7 +41,7 @@ export const parallel: KindHandler = {
     a.meta = { order: Object.fromEntries(names.map((n, i) => [n, roles[i]])) };
     // 并行、互不可见：各自一个新会话，拿到的提示词完全相同。进度里按角色顺序编号，不带字母，免得泄底
     const quiet = blind(stage);
-    if (quiet) ctx.desk.progress(ctx.run, { label: stage.id, kind: 'start', text: `${roles.length} 个模型各自在出${typeOf(ctx, stage).label}（匿名，过程不显示）`, at: new Date().toISOString() });
+    if (quiet) ctx.desk.progress(ctx.run, { stage: stage.id, label: stage.id, kind: 'start', text: `${roles.length} 个模型各自在出${typeOf(ctx, stage).label}（匿名，过程不显示）`, at: new Date().toISOString() });
     const results = await Promise.all(roles.map((role, i) => agent(ctx, stage, a, `${stage.name}${stage.roles!.indexOf(role) + 1}`, role, { access, system, prompt, quiet }).then((r) => ({ r, name: names[i] }))));
     const outputs: Record<string, string> = {};
     for (const { r, name } of results) {

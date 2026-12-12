@@ -40,7 +40,7 @@ try {
   await page.waitForSelector('text=等你拍板（2）');
   await page.locator('[data-todo]', { hasText: '第二条' }).locator('button', { hasText: '去拍板' }).click();
   await page.waitForSelector('h2:has-text("允许「跑测试」执行这条命令吗？")');
-  await page.waitForSelector('text=上限 $2.00');
+  await page.waitForSelector('text=/ $2.00');
   await click('待办');
 
   // 同一个仓库已经有两个在进行：第三条不让跑，并说明原因

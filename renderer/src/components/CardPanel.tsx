@@ -50,6 +50,7 @@ export function CardPanel({ run, card }: { run: RunView; card: DecisionCard }) {
   const [editing, setEditing] = useState<{ action: Action; content: string } | null>(null);
   const [version, setVersion] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [tall, setTall] = useState(false);
 
   useEffect(() => { setPending(null); setEditing(null); setBusy(false); }, [card]);
 
@@ -81,23 +82,27 @@ export function CardPanel({ run, card }: { run: RunView; card: DecisionCard }) {
     return submit({ key: action.key, text: pending.text, reason: pending.reason });
   };
 
-  const btn = 'rounded-md px-3 py-1.5 text-sm transition disabled:opacity-40';
+  const btn = 'rounded-lg px-3 py-1 text-[13px] transition disabled:opacity-40';
   // 对话积木的卡片，摘要就是产出全文，下面已经展示
   const showSummary = card.summary && run.stages.find((s) => s.id === card.stage)?.kind !== 'chat';
 
+  // 线程里的一块。并排对比和编辑要固定高度（两边各自滚动）；其余的内容多高就多高，太长才在里面滚。都可以拉高
+  const fixed = !!editing || (card.layout === 'compare' && card.artifacts.length === 2) || card.artifacts.some((a) => a.kind === 'diff');
   return (
-    <div className="flex h-full flex-col">
-      <div className="flex items-center gap-3 border-b border-line px-5 py-3">
-        <h2 className="font-semibold text-accent">{editing ? `编辑：${editing.action.label.replace(/^(直接)?编辑/, '')}` : card.title}</h2>
+    <div data-card className={`flex flex-col overflow-hidden rounded-xl border border-accent-dim ${tall ? 'h-[82vh]' : fixed ? 'h-[min(520px,62vh)]' : ''}`}>
+      <div className="flex items-center gap-3 border-b border-line bg-panel2 px-4 py-2">
+        <h2 className="font-semibold">{editing ? `编辑：${editing.action.label.replace(/^(直接)?编辑/, '')}` : card.title}</h2>
+        <span className="flex-1" />
+        {(card.artifacts.length > 0 || editing) && <button className="text-xs text-mute hover:text-ink" onClick={() => setTall(!tall)}>{tall ? '收窄' : '拉高'}</button>}
       </div>
       {card.why && !editing && (
-        <div className="shrink-0 border-b border-warn/40 bg-warn/10 px-5 py-2 text-sm text-warn">
+        <div className="shrink-0 border-b border-line px-4 py-2 text-[13px] text-warn">
           <span className="font-medium">叫你的原因：</span>{card.why}
         </div>
       )}
-      {showSummary && !editing && <pre className="max-h-32 shrink-0 overflow-auto border-b border-line px-5 py-2 font-mono text-xs text-mute">{card.summary}</pre>}
+      {showSummary && !editing && <pre className="max-h-32 shrink-0 overflow-auto whitespace-pre-wrap border-b border-line px-4 py-2 font-mono text-xs text-mute">{card.summary}</pre>}
 
-      <div className="min-h-0 flex-1">
+      <div className={tall || fixed ? 'min-h-0 flex-1' : 'max-h-[62vh] overflow-y-auto'}>
         {editing
           ? <Editor value={editing.content} onChange={(content) => setEditing({ ...editing, content })} />
           : <Artifacts artifacts={card.artifacts} layout={card.layout} version={version} />}
@@ -153,7 +158,7 @@ export function CardPanel({ run, card }: { run: RunView; card: DecisionCard }) {
         </div>
       )}
 
-      <div className="flex flex-wrap gap-2 border-t border-line px-5 py-3">
+      <div className="flex flex-wrap gap-2 border-t border-line px-3.5 py-2.5">
         {editing ? (
           <>
             <button className={`${btn} bg-accent font-medium text-bg hover:brightness-110`} disabled={busy} onClick={saveEdit}>保存</button>
@@ -161,10 +166,10 @@ export function CardPanel({ run, card }: { run: RunView; card: DecisionCard }) {
           </>
         ) : card.actions.map((a, i) => (
           <button key={a.key} disabled={busy}
-            className={`${btn} ${i === 0 ? 'bg-accent font-medium text-bg hover:brightness-110'
+            className={`${btn} ${i === 0 ? 'bg-accent text-bg hover:opacity-85'
               : a.danger ? 'border border-bad/50 text-bad hover:bg-bad/10'
               : pending?.action.key === a.key ? 'border border-accent text-accent'
-              : 'border border-line text-ink hover:border-accent-dim'}`}
+              : 'border border-accent-dim text-ink hover:bg-panel2'}`}
             onClick={() => click(a)}>
             {a.label}
           </button>

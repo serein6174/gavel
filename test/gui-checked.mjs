@@ -20,7 +20,7 @@ try {
   await page.click('text=＋ 新建运行');
   await page.fill('input[placeholder^="/Users"]', repo);
   await page.fill('textarea', '加一个问候函数');
-  await page.selectOption('select[aria-label="流程"]', { label: '写到检查通过（自己的）' });
+  await page.click('[data-template="checked"]');
   // 模板里的参数和预算带着默认值显示出来
   await page.waitForSelector('input[value="grep -q 修订 greet.js"]');
   if ((await page.inputValue('input[aria-label="花费上限"]')) !== '5') throw new Error('花费上限没有带出模板里写的 5');
@@ -43,7 +43,7 @@ try {
   await click('提交');
   await card('合并到仓库');
   await click('先不合并');
-  await page.waitForSelector('header >> text=已完成');
+  await page.waitForSelector('text=已完成。改动在分支');
   await page.screenshot({ path: join(out, 'k5-done.png') });
   console.log('checked OK');
 } finally {

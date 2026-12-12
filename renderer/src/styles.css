@@ -1,22 +1,47 @@
 @import "tailwindcss";
 
+/* 配色只有黑白灰，颜色只用来表示状态。浅色是默认，系统切到深色时跟着切。
+   变量名沿用最早的那套：accent 现在就是文字的主色（主要按钮是黑底白字），accent-dim 是较深的分隔线。 */
 @theme {
-  --color-bg: #0a0d0d;
-  --color-panel: #111717;
-  --color-panel2: #162020;
-  --color-line: #1f2b2b;
-  --color-mute: #7a8a8a;
-  --color-ink: #e4eded;
-  --color-accent: #5fd4c4;
-  --color-accent-dim: #24605a;
-  --color-warn: #e8b85c;
-  --color-bad: #e8746a;
-  --font-sans: -apple-system, "PingFang SC", "Helvetica Neue", sans-serif;
-  --font-mono: "SF Mono", Menlo, monospace;
+  --color-bg: #ffffff;
+  --color-panel: #ffffff;
+  --color-panel2: #f4f4f4;
+  --color-side: #f7f7f7;
+  --color-hover: #ececec;
+  --color-line: #e6e6e6;
+  --color-mute: #7b7b7b;
+  --color-faint: #a8a8a8;
+  --color-ink: #0d0d0d;
+  --color-accent: #0d0d0d;
+  --color-accent-dim: #d4d4d4;
+  --color-warn: #c2710c;
+  --color-go: #1a7f5a;
+  --color-bad: #c0392b;
+  --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", "Microsoft YaHei", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-bg: #171717;
+    --color-panel: #171717;
+    --color-panel2: #1f1f1f;
+    --color-side: #111111;
+    --color-hover: #272727;
+    --color-line: #2a2a2a;
+    --color-mute: #8c8c8c;
+    --color-faint: #5f5f5f;
+    --color-ink: #ededed;
+    --color-accent: #ededed;
+    --color-accent-dim: #3a3a3a;
+    --color-warn: #e0a03c;
+    --color-go: #4cc38a;
+    --color-bad: #e5675a;
+  }
 }
 
 html, body, #root { height: 100%; }
-body { background: var(--color-bg); color: var(--color-ink); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
+body { background: var(--color-bg); color: var(--color-ink); font-family: var(--font-sans); font-size: 14px; line-height: 1.6; -webkit-font-smoothing: antialiased; }
 .drag { -webkit-app-region: drag; }
 .nodrag { -webkit-app-region: no-drag; }
 ::-webkit-scrollbar { width: 8px; height: 8px; }
@@ -27,7 +52,7 @@ body { background: var(--color-bg); color: var(--color-ink); font-family: var(--
 /* Markdown 正文 */
 .md { font-size: 13.5px; line-height: 1.75; color: var(--color-ink); }
 .md > *:first-child { margin-top: 0; }
-.md h1 { font-size: 1.35em; font-weight: 650; margin: 1.2em 0 .6em; color: var(--color-accent); }
+.md h1 { font-size: 1.3em; font-weight: 650; margin: 1.2em 0 .6em; }
 .md h2 { font-size: 1.15em; font-weight: 650; margin: 1.4em 0 .5em; padding-bottom: .3em; border-bottom: 1px solid var(--color-line); }
 .md h3 { font-size: 1.02em; font-weight: 650; margin: 1.2em 0 .4em; }
 .md p { margin: .6em 0; }
@@ -36,8 +61,8 @@ body { background: var(--color-bg); color: var(--color-ink); font-family: var(--
 .md ol { list-style: decimal; }
 .md li { margin: .2em 0; }
 .md li::marker { color: var(--color-mute); }
-.md strong { color: #fff; font-weight: 650; }
-.md a { color: var(--color-accent); }
+.md strong { font-weight: 650; }
+.md a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .md code { font-family: var(--font-mono); font-size: .88em; background: var(--color-panel2); padding: .1em .35em; border-radius: 4px; }
 .md pre { background: var(--color-bg); border: 1px solid var(--color-line); border-radius: 6px; padding: .8em 1em; overflow-x: auto; margin: .8em 0; }
 .md pre code { background: none; padding: 0; font-size: 12px; line-height: 1.6; }
@@ -47,7 +72,10 @@ body { background: var(--color-bg); color: var(--color-ink); font-family: var(--
 .md blockquote { border-left: 3px solid var(--color-accent-dim); padding-left: 1em; color: var(--color-mute); margin: .8em 0; }
 .md hr { border: none; border-top: 1px solid var(--color-line); margin: 1.4em 0; }
 
-/* 代码改动（覆盖 react-diff-view 默认浅色） */
-.diff { --diff-background-color: var(--color-bg); --diff-text-color: var(--color-ink); --diff-font-family: var(--font-mono); --diff-selection-background-color: #24605a55; --diff-gutter-insert-background-color: #1d3b2a; --diff-gutter-delete-background-color: #45221f; --diff-gutter-selected-background-color: #24605a; --diff-code-insert-background-color: #15291e; --diff-code-delete-background-color: #2e1715; --diff-code-insert-edit-background-color: #1f4a32; --diff-code-delete-edit-background-color: #5a2a25; --diff-omit-gutter-line-color: var(--color-line); font-size: 12px; }
+/* 代码改动（覆盖 react-diff-view 的默认配色） */
+.diff { --diff-background-color: var(--color-bg); --diff-text-color: var(--color-ink); --diff-font-family: var(--font-mono); --diff-selection-background-color: #0000001a; --diff-gutter-insert-background-color: #d9f0e1; --diff-gutter-delete-background-color: #f8dcd8; --diff-gutter-selected-background-color: #00000014; --diff-code-insert-background-color: #e9f6ee; --diff-code-delete-background-color: #fbecea; --diff-code-insert-edit-background-color: #bfe6cd; --diff-code-delete-edit-background-color: #f3c2bb; --diff-omit-gutter-line-color: var(--color-line); font-size: 12px; }
+@media (prefers-color-scheme: dark) {
+  .diff { --diff-selection-background-color: #ffffff1f; --diff-gutter-insert-background-color: #1d3b2a; --diff-gutter-delete-background-color: #45221f; --diff-gutter-selected-background-color: #ffffff1a; --diff-code-insert-background-color: #15291e; --diff-code-delete-background-color: #2e1715; --diff-code-insert-edit-background-color: #1f4a32; --diff-code-delete-edit-background-color: #5a2a25; }
+}
 .diff .diff-gutter { color: var(--color-mute); }
 .diff-hunk-header { background: var(--color-panel2); color: var(--color-mute); }

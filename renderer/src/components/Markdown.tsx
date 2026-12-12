@@ -2,7 +2,7 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
 // 定稿方案里的来源标注【甲】【乙】【新增】渲染成小标：先替换成特殊链接，再由 a 组件接管
-const SOURCE: Record<string, string> = { 甲: 'bg-accent-dim/70 text-accent', 乙: 'bg-[#3d3a6b]/80 text-[#b7b3ff]', 新增: 'bg-warn/20 text-warn' };
+const SOURCE: Record<string, string> = { 甲: 'bg-panel2 text-ink', 乙: 'bg-panel2 text-ink', 新增: 'bg-warn/15 text-warn' };
 
 function tagSources(md: string) {
   return md.replace(/【(甲|乙|新增)】/g, (_m, k) => `[${k}](#src-${encodeURIComponent(k)})`);

@@ -217,12 +217,15 @@ ${parts.join('\n\n') || '（还没有产出）'}`;
 
   private deskFor(l: Live): Desk {
     const id = l.state.id;
+    // 现在在哪一步：提示记在这一步名下
+    let at: string | undefined;
     const note = (level: NoticeLevel, text: string) => {
-      l.notices.push({ level, text, at: new Date().toISOString() });
+      l.notices.push({ level, text, at: new Date().toISOString(), stage: at });
       if (l.notices.length > MAX_NOTICES) l.notices.shift();
     };
     return {
-      enterStage: (_s, _stage: CardStage) => {
+      enterStage: (_s, stage: CardStage) => {
+        at = stage;
         l.status = 'running';
         this.push(id, true);
       },

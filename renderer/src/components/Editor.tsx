@@ -8,9 +8,9 @@ const theme = EditorView.theme({
   '&': { backgroundColor: 'var(--color-bg)', color: 'var(--color-ink)', height: '100%', fontSize: '12.5px' },
   '.cm-content': { fontFamily: 'var(--font-mono)', caretColor: 'var(--color-accent)' },
   '.cm-gutters': { backgroundColor: 'var(--color-bg)', color: 'var(--color-mute)', border: 'none' },
-  '.cm-activeLine, .cm-activeLineGutter': { backgroundColor: '#ffffff08' },
-  '&.cm-focused .cm-selectionBackground, .cm-selectionBackground': { backgroundColor: '#24605a88 !important' },
-}, { dark: true });
+  '.cm-activeLine, .cm-activeLineGutter': { backgroundColor: 'color-mix(in srgb, var(--color-ink) 4%, transparent)' },
+  '&.cm-focused .cm-selectionBackground, .cm-selectionBackground': { backgroundColor: 'color-mix(in srgb, var(--color-ink) 14%, transparent) !important' },
+});
 
 export function Editor({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   return (

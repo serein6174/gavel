@@ -1,11 +1,11 @@
-import { app, BrowserWindow, dialog, ipcMain, safeStorage, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, safeStorage, shell } from 'electron';
 import { existsSync, statSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import { callAgent, killAll } from '../src/agents.ts';
 import type { Answer } from '../src/desk.ts';
 import { convertLegacy } from '../src/legacy.ts';
-import { cleanApiModel, modelInfo, modelNames, type ApiModel } from '../src/models.ts';
+import { cleanApiModel, cleanProvider, modelInfo, modelNames, providerAliases, type ApiModel, type ApiProvider } from '../src/models.ts';
 import { codePack } from '../src/packs/code/index.ts';
 import { applySettings, loadSettings, rememberRoles, rolesFor, saveSettings, type Settings } from '../src/settings.ts';
 import { setLegacyConverter } from '../src/state.ts';
@@ -15,7 +15,7 @@ import { checkTemplateText, copyTemplate, deleteTemplate, readTemplateText, save
 import { checkBindings, resolveRoles } from '../src/template/validate.ts';
 import { repoRoot } from '../src/git.ts';
 import { addTodo, listTodos, removeTodo, updateTodo } from '../src/todos.ts';
-import type { ApiModelView, RunView, TemplateView, TodoView } from '../src/view.ts';
+import type { ApiModelView, ProviderView, RunView, TemplateView, TodoView } from '../src/view.ts';
 import { checkEnv, loadLoginEnv } from './env.ts';
 import { RunManager } from './run-manager.ts';
 
@@ -32,7 +32,7 @@ function createWindow() {
     minWidth: 960,
     minHeight: 600,
     show: !hidden,
-    backgroundColor: '#0a0d0d',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#171717' : '#ffffff',
     titleBarStyle: 'hiddenInset',
     title: 'Gavel',
     webPreferences: { preload: join(import.meta.dirname, '../preload/index.cjs'), sandbox: false },
@@ -134,7 +134,7 @@ ipcMain.handle('settings:save', async (_e, s: Settings) => {
 
 // 在桌面版里填的密钥用系统钥匙串加密后存进设置文件；用的时候解开，放进这个进程的环境变量里
 function unlockKeys(s: Settings) {
-  for (const m of s.apiModels ?? []) {
+  for (const m of [...(s.apiModels ?? []), ...(s.apiProviders ?? [])]) {
     if (!m.keyEnc) continue;
     try { process.env[m.keyEnv] = safeStorage.decryptString(Buffer.from(m.keyEnc, 'base64')); } catch { /* 换了机器或钥匙串变了：解不开，界面会显示没有密钥 */ }
   }
@@ -145,18 +145,60 @@ const apiView = (m: ApiModel): ApiModelView => {
   return { ...rest, key: process.env[m.keyEnv] ? (keyEnc ? 'saved' : 'env') : 'none' };
 };
 
+// 把新填的密钥加密存起来
+function encryptKey(key: string): string {
+  // Linux 上没有密钥环时会退化成等同明文的存法，那不如不存
+  const weak = process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text';
+  if (!safeStorage.isEncryptionAvailable() || weak) throw new Error('这台机器上没法安全地保存密钥。请改用环境变量：在「环境变量名」里填变量名，并在系统里设好它');
+  return safeStorage.encryptString(key.trim()).toString('base64');
+}
+
+const providerView = (p: ApiProvider, aliases: string[]): ProviderView => {
+  const { keyEnc, models: list, ...rest } = p;
+  return { ...rest, models: list.map((m, i) => ({ ...m, alias: aliases[i] })), key: process.env[p.keyEnv] ? (keyEnc ? 'saved' : 'env') : 'none' };
+};
+
+ipcMain.handle('providers:list', async () => {
+  const s = await loadSettings();
+  const list = s.apiProviders ?? [];
+  const aliases = providerAliases(list, ['claude', 'codex', ...(s.apiModels ?? []).map((m) => m.name)]);
+  return list.map((p) => providerView(p, aliases.get(p)!));
+});
+ipcMain.handle('providers:save', async (_e, input: Partial<ApiProvider>, key?: string, original?: string) => {
+  const s = await loadSettings();
+  const list = s.apiProviders ?? [];
+  const old = list.find((x) => x.name === (original ?? input.name));
+  const p = cleanProvider({ ...input, keyEnc: old?.keyEnc });
+  if (list.some((x) => x.name === p.name && x !== old)) throw new Error(`已经有一个叫 ${p.name} 的接入点了`);
+  if (key?.trim()) p.keyEnc = encryptKey(key);
+  await saveSettings({ ...s, apiProviders: old ? list.map((x) => (x === old ? p : x)) : [...list, p] });
+  unlockKeys(await loadSettings());
+});
+ipcMain.handle('providers:remove', async (_e, name: string) => {
+  const s = await loadSettings();
+  await saveSettings({ ...s, apiProviders: (s.apiProviders ?? []).filter((x) => x.name !== name) });
+});
+ipcMain.handle('providers:models', async (_e, name: string) => {
+  const p = ((await loadSettings()).apiProviders ?? []).find((x) => x.name === name);
+  if (!p) throw new Error(`没有名为 ${name} 的接入点`);
+  const key = process.env[p.keyEnv];
+  if (!key) throw new Error('这个接入点还没有密钥');
+  const res = await fetch(`${p.baseUrl}/models`, { headers: { authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(20000) }).catch((e) => { throw new Error(`连不上 ${p.baseUrl}：${e?.message ?? e}`); });
+  const body = await res.text();
+  if (!res.ok) throw new Error(`接口返回 ${res.status}：${body.slice(0, 200).replaceAll(key, '***')}`);
+  let data: any;
+  try { data = JSON.parse(body); } catch { throw new Error('接口返回的不是 JSON，这个接入点可能不支持列出模型，手动加吧'); }
+  const ids = (Array.isArray(data) ? data : data.data ?? data.models ?? []).map((m: any) => (typeof m === 'string' ? m : m?.id)).filter((x: unknown): x is string => typeof x === 'string');
+  if (!ids.length) throw new Error('接口没有返回模型列表，手动加吧');
+  return [...new Set<string>(ids)].sort();
+});
 ipcMain.handle('apiModels:list', async () => ((await loadSettings()).apiModels ?? []).map(apiView));
 ipcMain.handle('apiModels:save', async (_e, input: Omit<ApiModelView, 'key'>, key?: string) => {
   const s = await loadSettings();
   const list = s.apiModels ?? [];
   const old = list.find((x) => x.name === input.name);
   const m = cleanApiModel({ ...input, keyEnc: old?.keyEnc });
-  if (key?.trim()) {
-    // Linux 上没有密钥环时会退化成等同明文的存法，那不如不存
-    const weak = process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text';
-    if (!safeStorage.isEncryptionAvailable() || weak) throw new Error('这台机器上没法安全地保存密钥。请改用环境变量：在「环境变量名」里填变量名，并在系统里设好它');
-    m.keyEnc = safeStorage.encryptString(key.trim()).toString('base64');
-  }
+  if (key?.trim()) m.keyEnc = encryptKey(key);
   await saveSettings({ ...s, apiModels: old ? list.map((x) => (x.name === m.name ? m : x)) : [...list, m] });
   unlockKeys(await loadSettings());
 });

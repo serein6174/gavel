@@ -12,18 +12,18 @@ await page.waitForSelector('aside button:has-text("demo")');
 await page.locator('aside button', { hasText: 'demo' }).first().click();
 // 流水线上的阶段名来自模板：默认五步加上最后的合并
 await page.waitForSelector('div[title="查看这一步的产出"]');
-const header = (await page.locator('main').innerText()).replace(/\s+/g, '');
-for (const name of ['01创意', '02规划', '03评审', '04主笔', '05复核', '06合并']) {
-  if (!header.includes(name)) throw new Error(`流水线上没有「${name}」：${header.slice(0, 200)}`);
-}
-const stages = ['创意', '规划', '评审', '主笔', '复核'];
-for (const [i, st] of stages.entries()) {
-  await page.locator(`div[title="查看这一步的产出"]`, { hasText: st }).click();
-  await page.waitForSelector('text=历史产出');
+// 流程图上的步骤来自模板：默认五步加上最后的合并
+const names = await page.locator('[data-stage]').evaluateAll((els) => els.map((e) => e.getAttribute('data-stage')));
+if (names.join(',') !== 'brief,plan,review,exec,verify,merge') throw new Error(`流程图上的步骤不对：${names}`);
+const stages = [['brief', '创意'], ['plan', '规划'], ['review', '评审'], ['exec', '主笔'], ['verify', '复核']];
+for (const [i, [id, st]] of stages.entries()) {
+  // 点流程图上的一步：线程里展开它的产出
+  await page.locator(`[data-stage="${id}"]`).click();
+  await page.waitForSelector(`[data-output="${id}"]`);
   await page.waitForTimeout(800);
   await page.screenshot({ path: join(out, `h${i + 1}-${st}.png`) });
   // 有标签页的，第二个标签也截一张
-  const tabs = page.locator('section .border-b-2');
+  const tabs = page.locator(`[data-output="${id}"] .border-b-2`);
   if (await tabs.count() > 1) {
     await tabs.nth(1).click();
     await page.waitForTimeout(600);

@@ -51,7 +51,7 @@ export const run: KindHandler = {
     if (!command.trim()) throw new Error(`「${stage.name}」要执行的命令是空的。空命令会被当成通过，所以不执行；请检查新建运行时填的参数`);
     await approve(ctx, stage, command);
     const head = await alignWorkspace(ctx, stage);
-    ctx.desk.progress(ctx.run, { label: stage.id, kind: 'cmd', text: command, at: new Date().toISOString() });
+    ctx.desk.progress(ctx.run, { stage: stage.id, label: stage.id, kind: 'cmd', text: command, at: new Date().toISOString() });
     const started = Date.now();
     const r = await ctx.ws.exec(command, (stage.timeout_sec ?? 600) * 1000);
     // 测试可能会留下临时文件，跑完还原

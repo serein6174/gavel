@@ -15,16 +15,15 @@ try {
   await page.click('text=＋ 新建运行');
   await page.fill('input[placeholder^="/Users"]', repo);
   await page.fill('textarea', '把问候语改成你好');
-  await page.selectOption('select[aria-label="流程"]', { label: '小改动' });
-  // 小改动只有主笔和复核两个角色
-  await page.waitForFunction(() => document.querySelectorAll('main .grid select').length === 2);
+  await page.click('[data-template="quick"]');
+  // 小改动只有主笔和复核两个角色，模型直接在流程图上选
+  await page.waitForFunction(() => document.querySelectorAll('[data-role-select]').length === 2);
   await page.screenshot({ path: join(out, 'q1-new.png') });
   await click('开始');
   await card('拍板：主笔产出');
   await page.screenshot({ path: join(out, 'q2-exec.png') });
   // 顺便问一句：回答来自另一个只读的会话
-  await click('顺便问一句');
-  await page.fill('input[aria-label="顺便问一句"]', '现在在做什么？');
+  await page.fill('textarea[aria-label="顺便问一句"]', '现在在做什么？');
   await page.keyboard.press('Enter');
   await page.waitForSelector('text=主笔正在按需求改代码');
   await page.screenshot({ path: join(out, 'q2-btw.png') });
@@ -40,7 +39,7 @@ try {
   await page.locator('button', { hasText: /^接受$/ }).first().click();
   await card('合并到仓库');
   await click('先不合并');
-  await page.waitForSelector('header >> text=已完成');
+  await page.waitForSelector('text=已完成。改动在分支');
   await page.screenshot({ path: join(out, 'q4-done.png') });
   console.log('quick OK');
 } finally {

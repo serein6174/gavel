@@ -13,7 +13,7 @@ export type { StageView } from './engine/status.ts';
 export type RunStatus = 'running' | 'waiting' | 'chat' | 'paused' | 'error' | 'done';
 
 export interface ChatMsg { who: 'me' | 'model'; text: string }
-export interface Notice { level: NoticeLevel; text: string; at: string }
+export interface Notice { level: NoticeLevel; text: string; at: string; stage?: string }
 
 export interface RunView {
   id: string;
@@ -99,6 +99,17 @@ export interface ApiModelView {
   key: 'saved' | 'env' | 'none';
 }
 
+// 设置页里看到的接入点。密钥不会传到界面，只告诉你有没有
+export interface ProviderView {
+  name: string;
+  baseUrl: string;
+  keyEnv: string;
+  vendor?: string;
+  // id：发给接口的模型名；alias：选模型时看到的名字
+  models: { id: string; alias: string; priceIn?: number; priceOut?: number }[];
+  key: 'saved' | 'env' | 'none';
+}
+
 export interface EnvCheck {
   agent: CliKind;
   path: string;
@@ -121,7 +132,14 @@ export interface GavelApi {
   newRun(repo: string, request: string, templateId: string, roles: Record<string, string>, opts?: { params?: Record<string, string>; budgetUsd?: number }): Promise<string>;
   // 可以绑到角色上的模型：两个命令行代理，加上设置里登记的接口模型
   listModels(): Promise<{ name: string; tools: boolean }[]>;
-  // 自定义的接口模型：登记、修改、删除、试着调用一次
+  // 接入点：一个地址一把密钥，下面挂多个模型
+  listProviders(): Promise<ProviderView[]>;
+  // original：改名时给出原来的名字；key：新填的密钥，不传就保留原来的
+  saveProvider(p: Omit<ProviderView, 'key' | 'models'> & { models: { id: string; priceIn?: number; priceOut?: number }[] }, key?: string, original?: string): Promise<void>;
+  removeProvider(name: string): Promise<void>;
+  // 向接口要它有哪些模型
+  fetchProviderModels(name: string): Promise<string[]>;
+  // 早先一个模型一条的写法：登记、修改、删除、试着调用一次
   listApiModels(): Promise<ApiModelView[]>;
   // key：新填的密钥；不传就保留原来的
   saveApiModel(m: Omit<ApiModelView, 'key'>, key?: string): Promise<void>;

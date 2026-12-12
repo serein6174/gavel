@@ -2,7 +2,8 @@ import { Markdown } from './Markdown.tsx';
 
 // 匿名名字在评分表里的字段名
 const KEY: Record<string, string> = { 甲: 'jia', 乙: 'yi', 丙: 'bing', 丁: 'ding', 戊: 'wu', 己: 'ji', 庚: 'geng', 辛: 'xin' };
-const COLORS = ['bg-accent', 'bg-[#8f8aff]', 'bg-[#e0a458]', 'bg-[#e07a9a]'];
+// 评分条都用中性色，靠位置区分；最高分那条加深
+const COLORS = ['bg-mute', 'bg-mute', 'bg-mute', 'bg-mute'];
 
 interface Review {
   // 匿名名字 → 候选原名

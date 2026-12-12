@@ -10,9 +10,9 @@ const theme = EditorView.theme({
   '&': { backgroundColor: 'var(--color-bg)', color: 'var(--color-ink)', height: '100%', fontSize: '12.5px' },
   '.cm-content': { fontFamily: 'var(--font-mono)', caretColor: 'var(--color-accent)' },
   '.cm-gutters': { backgroundColor: 'var(--color-bg)', color: 'var(--color-mute)', border: 'none' },
-  '.cm-activeLine, .cm-activeLineGutter': { backgroundColor: '#ffffff08' },
-  '&.cm-focused .cm-selectionBackground, .cm-selectionBackground': { backgroundColor: '#24605a88 !important' },
-}, { dark: true });
+  '.cm-activeLine, .cm-activeLineGutter': { backgroundColor: 'color-mix(in srgb, var(--color-ink) 4%, transparent)' },
+  '&.cm-focused .cm-selectionBackground, .cm-selectionBackground': { backgroundColor: 'color-mix(in srgb, var(--color-ink) 14%, transparent) !important' },
+});
 
 const clean = (e: any) => String(e?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 
@@ -109,7 +109,7 @@ export function TemplatesPage() {
         </div>
 
         <div className="shrink-0 border-b border-line">
-          {outline ? <Flow outline={outline.outline} className="p-4" /> : <div className="p-4 text-sm text-mute">{issues.length ? '模板有问题，改对之后这里会画出流程。' : '加载中…'}</div>}
+          {outline ? <Flow outline={outline.outline} className="px-5 pt-4" /> : <div className="p-4 text-sm text-mute">{issues.length ? '模板有问题，改对之后这里会画出流程。' : '加载中…'}</div>}
         </div>
 
         {issues.length > 0 && (

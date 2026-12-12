@@ -88,7 +88,7 @@ export async function agent(
 ): Promise<AgentResult> {
   const model = modelOf(ctx, role);
   const ev = (kind: 'start' | 'tool' | 'cmd' | 'file' | 'text', text: string) => {
-    if (!call.quiet) ctx.desk.progress(ctx.run, { label, kind, text, at: new Date().toISOString() });
+    if (!call.quiet) ctx.desk.progress(ctx.run, { stage: stage.id, label, kind, text, at: new Date().toISOString() });
   };
   ev('start', `${label}：${model}${call.resume ? '（续接会话）' : ''}`);
   // 只读的积木看仓库本身；要写、要跑命令的，以及要看改动的（复核）在工作区里

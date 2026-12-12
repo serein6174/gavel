@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { commands } from './agents.ts';
 import { legacyRoles } from './legacy.ts';
-import { registerApiModels, type ApiModel } from './models.ts';
+import { registerApiModels, type ApiModel, type ApiProvider } from './models.ts';
 import { HOME } from './store.ts';
 
 // 旧版设置里的「阶段 → 模型」
@@ -19,6 +19,8 @@ export interface Settings {
   defaultRoles?: Record<string, Record<string, string>>;
   // 走接口的模型（兼容 OpenAI 格式）。密钥不写在这里，写存放密钥的环境变量名
   apiModels?: ApiModel[];
+  // 接入点：一个地址一把密钥，下面挂多个模型。桌面版的设置页管的是这个；上面的 apiModels 是早先一个模型一条的写法，仍然认
+  apiProviders?: ApiProvider[];
   // 已经允许过的命令（仓库 + 命令的指纹），模板里的跑命令步骤第一次执行前会问
   allowedCommands?: string[];
 }
@@ -46,7 +48,7 @@ export function applySettings(s: Settings) {
   if (s.claudePath) commands.claude = s.claudePath;
   if (s.codexPath) commands.codex = s.codexPath;
   if (s.claudeConfigDir) process.env.CLAUDE_CONFIG_DIR = s.claudeConfigDir;
-  registerApiModels(s.apiModels);
+  registerApiModels(s.apiModels, s.apiProviders);
 }
 
 export async function rememberRoles(templateId: string, roles: Record<string, string>) {
