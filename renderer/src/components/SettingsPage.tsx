@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { Settings } from '../../../src/settings.ts';
 import type { EnvCheck } from '../../../src/view.ts';
 import { api } from '../api.ts';
+import { ApiModels } from './ApiModels.tsx';
 
 export function SettingsPage() {
   const [s, setS] = useState<Settings>({});
@@ -63,6 +64,7 @@ export function SettingsPage() {
             ))}
           </div>
         )}
+        <div className="border-t border-line pt-6"><ApiModels /></div>
       </div>
     </div>
   );

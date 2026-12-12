@@ -6,7 +6,7 @@ import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { callAgent } from '../../src/agents.ts';
-import { registerApiModels } from '../../src/models.ts';
+import { cleanApiModel, registerApiModels } from '../../src/models.ts';
 import { codePack } from '../../src/packs/code/index.ts';
 import { BUILTIN_TEMPLATES } from '../../src/paths.ts';
 import { loadTemplate } from '../../src/template/load.ts';
@@ -118,4 +118,17 @@ test('接口不认 response_format 时去掉再试', async () => {
   replies = ['{"a":1}'];
   assert.deepEqual((await call({ schema: { type: 'object' } })).structured, { a: 1 });
   assert.ok(requests[0].body.response_format && !requests[1].body.response_format);
+});
+
+test('登记接口模型时的检查和整理', () => {
+  assert.deepEqual(cleanApiModel({ name: ' deepseek ', baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat' }),
+    { name: 'deepseek', baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat', keyEnv: 'GAVEL_KEY_DEEPSEEK' });
+  assert.deepEqual(cleanApiModel({ name: 'my.gpt-4', baseUrl: 'http://127.0.0.1:8000/v1', model: 'gpt', keyEnv: 'MY_KEY', vendor: 'openai', priceIn: 2.5, priceOut: '10' as any, keyEnc: 'abc' }),
+    { name: 'my.gpt-4', baseUrl: 'http://127.0.0.1:8000/v1', model: 'gpt', keyEnv: 'MY_KEY', keyEnc: 'abc', vendor: 'openai', priceIn: 2.5, priceOut: 10 });
+  assert.throws(() => cleanApiModel({ name: 'claude', baseUrl: 'https://x/v1', model: 'm' }), /claude 是自带的命令行代理/);
+  assert.throws(() => cleanApiModel({ name: 'My Model', baseUrl: 'https://x/v1', model: 'm' }), /名字只能用小写字母/);
+  assert.throws(() => cleanApiModel({ name: 'a', baseUrl: 'api.x.com', model: 'm' }), /接口地址要以 http/);
+  assert.throws(() => cleanApiModel({ name: 'a', baseUrl: 'https://x/v1', model: ' ' }), /要填发给接口的模型名/);
+  assert.throws(() => cleanApiModel({ name: 'a', baseUrl: 'https://x/v1', model: 'm', priceIn: 'abc' as any }), /输入价格要填不小于 0 的数字/);
+  assert.throws(() => cleanApiModel({ name: 'a', baseUrl: 'https://x/v1', model: 'm', keyEnv: 'bad name' }), /环境变量名只能用/);
 });

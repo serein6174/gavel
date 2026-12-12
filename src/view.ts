@@ -75,6 +75,19 @@ export interface TodoView extends Todo {
   stageName?: string;
 }
 
+// 设置页里看到的接口模型。密钥不会传到界面，只告诉你有没有
+export interface ApiModelView {
+  name: string;
+  baseUrl: string;
+  model: string;
+  keyEnv: string;
+  vendor?: string;
+  priceIn?: number;
+  priceOut?: number;
+  // 密钥从哪来：saved 在这里填过并加密存着；env 来自环境变量；none 还没有
+  key: 'saved' | 'env' | 'none';
+}
+
 export interface EnvCheck {
   agent: CliKind;
   path: string;
@@ -97,6 +110,12 @@ export interface GavelApi {
   newRun(repo: string, request: string, templateId: string, roles: Record<string, string>, opts?: { params?: Record<string, string>; budgetUsd?: number }): Promise<string>;
   // 可以绑到角色上的模型：两个命令行代理，加上设置里登记的接口模型
   listModels(): Promise<{ name: string; tools: boolean }[]>;
+  // 自定义的接口模型：登记、修改、删除、试着调用一次
+  listApiModels(): Promise<ApiModelView[]>;
+  // key：新填的密钥；不传就保留原来的
+  saveApiModel(m: Omit<ApiModelView, 'key'>, key?: string): Promise<void>;
+  removeApiModel(name: string): Promise<void>;
+  testApiModel(name: string): Promise<string>;
   resume(id: string): Promise<void>;
   listTodos(): Promise<TodoView[]>;
   addTodo(t: { text: string; repo: string; templateId?: string }): Promise<void>;

@@ -1,11 +1,11 @@
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, safeStorage, shell } from 'electron';
 import { existsSync, statSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
-import { killAll } from '../src/agents.ts';
+import { callAgent, killAll } from '../src/agents.ts';
 import type { Answer } from '../src/desk.ts';
 import { convertLegacy } from '../src/legacy.ts';
-import { modelInfo, modelNames } from '../src/models.ts';
+import { cleanApiModel, modelInfo, modelNames, type ApiModel } from '../src/models.ts';
 import { codePack } from '../src/packs/code/index.ts';
 import { applySettings, loadSettings, rememberRoles, rolesFor, saveSettings, type Settings } from '../src/settings.ts';
 import { setLegacyConverter } from '../src/state.ts';
@@ -15,7 +15,7 @@ import { checkTemplateText, copyTemplate, deleteTemplate, readTemplateText, save
 import { checkBindings, resolveRoles } from '../src/template/validate.ts';
 import { repoRoot } from '../src/git.ts';
 import { addTodo, listTodos, removeTodo, updateTodo } from '../src/todos.ts';
-import type { RunView, TemplateView, TodoView } from '../src/view.ts';
+import type { ApiModelView, RunView, TemplateView, TodoView } from '../src/view.ts';
 import { checkEnv, loadLoginEnv } from './env.ts';
 import { RunManager } from './run-manager.ts';
 
@@ -120,14 +120,58 @@ ipcMain.handle('repo:pick', async () => {
 ipcMain.handle('file:read', (_e, p: string) => readFile(guardPath(p), 'utf8'));
 ipcMain.handle('file:write', (_e, p: string, content: string) => writeFile(guardPath(p), content));
 ipcMain.handle('shell:open', (_e, p: string) => shell.openPath(guardPath(p)));
-ipcMain.handle('settings:get', async () => ({ ...(await loadSettings()), env: { claudeConfigDir: process.env.CLAUDE_CONFIG_DIR } }));
-ipcMain.handle('settings:save', (_e, s: Settings) => saveSettings(s));
+ipcMain.handle('settings:get', async () => {
+  const { apiModels: _apiModels, ...rest } = await loadSettings();
+  return { ...rest, env: { claudeConfigDir: process.env.CLAUDE_CONFIG_DIR } };
+});
+// 设置页只管这三项。其余的（记住的模型选择、允许过的命令、接口模型）各有各的入口，这里不碰，免得用页面上的旧值盖掉
+ipcMain.handle('settings:save', async (_e, s: Settings) => {
+  const now = await loadSettings();
+  await saveSettings({ ...now, claudePath: s.claudePath, codexPath: s.codexPath, claudeConfigDir: s.claudeConfigDir });
+  unlockKeys(await loadSettings());
+});
+
+// 在桌面版里填的密钥用系统钥匙串加密后存进设置文件；用的时候解开，放进这个进程的环境变量里
+function unlockKeys(s: Settings) {
+  for (const m of s.apiModels ?? []) {
+    if (!m.keyEnc) continue;
+    try { process.env[m.keyEnv] = safeStorage.decryptString(Buffer.from(m.keyEnc, 'base64')); } catch { /* 换了机器或钥匙串变了：解不开，界面会显示没有密钥 */ }
+  }
+}
+
+const apiView = (m: ApiModel): ApiModelView => {
+  const { keyEnc, ...rest } = m;
+  return { ...rest, key: process.env[m.keyEnv] ? (keyEnc ? 'saved' : 'env') : 'none' };
+};
+
+ipcMain.handle('apiModels:list', async () => ((await loadSettings()).apiModels ?? []).map(apiView));
+ipcMain.handle('apiModels:save', async (_e, input: Omit<ApiModelView, 'key'>, key?: string) => {
+  const s = await loadSettings();
+  const list = s.apiModels ?? [];
+  const old = list.find((x) => x.name === input.name);
+  const m = cleanApiModel({ ...input, keyEnc: old?.keyEnc });
+  if (key?.trim()) {
+    if (!safeStorage.isEncryptionAvailable()) throw new Error('这台机器上没法安全地保存密钥。请改用环境变量：在「环境变量名」里填变量名，并在系统里设好它');
+    m.keyEnc = safeStorage.encryptString(key.trim()).toString('base64');
+  }
+  await saveSettings({ ...s, apiModels: old ? list.map((x) => (x.name === m.name ? m : x)) : [...list, m] });
+  unlockKeys(await loadSettings());
+});
+ipcMain.handle('apiModels:remove', async (_e, name: string) => {
+  const s = await loadSettings();
+  await saveSettings({ ...s, apiModels: (s.apiModels ?? []).filter((x) => x.name !== name) });
+});
+ipcMain.handle('apiModels:test', async (_e, name: string) => {
+  const r = await callAgent({ agent: name, cwd: HOME, access: 'none', prompt: '只回复两个字：在线' });
+  return r.text.trim().slice(0, 80);
+});
 ipcMain.handle('env:check', (_e, ping: boolean) => checkEnv(ping));
 
 app.whenReady().then(async () => {
   if (hidden) app.dock?.hide();
   await loadLoginEnv();
   applySettings(await loadSettings());
+  unlockKeys(await loadSettings());
   setLegacyConverter(convertLegacy);
   await manager.load();
   createWindow();
