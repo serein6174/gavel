@@ -83,6 +83,3 @@ export function editFile(path: string) {
 export function page(path: string) {
   runInteractive('less', ['-R', path]);
 }
-
-// 带前缀的进度日志，并行时区分 A/B
-export const progress = (tag: string) => (msg: string) => console.log(c.dim(`  [${tag}] ${msg}`));

@@ -9,6 +9,8 @@ export type AgentKind = 'claude' | 'codex';
 // none：不给工具；read：只读仓库；write：可读写、可执行命令（只在独立工作区里用）
 export type Access = 'none' | 'read' | 'write';
 
+export type AgentEventKind = 'tool' | 'cmd' | 'file' | 'text';
+
 export interface AgentCall {
   agent: AgentKind;
   cwd: string;
@@ -19,7 +21,7 @@ export interface AgentCall {
   resume?: string;
   model?: string;
   logFile?: string;
-  onEvent?: (msg: string) => void;
+  onEvent?: (kind: AgentEventKind, text: string) => void;
 }
 
 export interface AgentResult {
@@ -91,8 +93,8 @@ async function callClaude(c: AgentCall): Promise<AgentResult> {
     if (ev.session_id) sessionId = ev.session_id;
     if (ev.type === 'assistant') {
       for (const b of ev.message?.content ?? []) {
-        if (b.type === 'tool_use' && b.name !== 'StructuredOutput') c.onEvent?.(`${b.name} ${short(b.input?.file_path ?? b.input?.pattern ?? b.input?.command ?? b.input, 80)}`);
-        else if (b.type === 'text' && b.text.trim()) c.onEvent?.(short(b.text));
+        if (b.type === 'tool_use' && b.name !== 'StructuredOutput') c.onEvent?.('tool', `${b.name} ${short(b.input?.file_path ?? b.input?.pattern ?? b.input?.command ?? b.input, 80)}`);
+        else if (b.type === 'text' && b.text.trim()) c.onEvent?.('text', short(b.text, 300));
       }
     } else if (ev.type === 'result') result = ev;
   });
@@ -127,9 +129,9 @@ async function callCodex(c: AgentCall): Promise<AgentResult> {
       if (ev.type === 'thread.started') sessionId = ev.thread_id;
       else if (ev.type === 'item.completed' || ev.type === 'item.started') {
         const it = ev.item ?? {};
-        if (ev.type === 'item.started' && it.type === 'command_execution') c.onEvent?.(`$ ${short(it.command, 80)}`);
-        else if (ev.type === 'item.completed' && it.type === 'agent_message') c.onEvent?.(short(it.text));
-        else if (ev.type === 'item.completed' && it.type === 'file_change') c.onEvent?.(`改动 ${short(it.changes?.map((x: any) => x.path).join(', '), 80)}`);
+        if (ev.type === 'item.started' && it.type === 'command_execution') c.onEvent?.('cmd', short(it.command, 80));
+        else if (ev.type === 'item.completed' && it.type === 'agent_message') c.onEvent?.('text', short(it.text, 300));
+        else if (ev.type === 'item.completed' && it.type === 'file_change') c.onEvent?.('file', `${short(it.changes?.map((x: any) => x.path).join(', '), 80)}`);
       } else if (ev.type === 'turn.failed' || ev.type === 'error') failure = short(ev.error?.message ?? ev.message ?? ev, 500);
     });
     if (failure) throw new Error(`codex 报错：${failure}`);

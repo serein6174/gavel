@@ -3,6 +3,7 @@ import { join, resolve, basename } from 'node:path';
 import { killAll } from './agents.ts';
 import * as g from './git.ts';
 import { drive } from './stages.ts';
+import { TerminalDesk } from './terminal-desk.ts';
 import { HOME, STAGE_NAMES, listRuns, loadState, newRunId, saveState, type RunState } from './store.ts';
 import { askMultiline, c } from './ui.ts';
 
@@ -34,7 +35,7 @@ async function cmdRun(repoArg: string | undefined, reqParts: string[]) {
   };
   await saveState(s);
   console.log(c.dim(`运行 ${id}　仓库 ${repo}　基线 ${s.baseBranch}@${s.baseSha.slice(0, 8)}`));
-  await drive(s);
+  await drive(s, new TerminalDesk());
 }
 
 async function cmdResume(id?: string) {
@@ -42,7 +43,7 @@ async function cmdResume(id?: string) {
   const s = id ? await loadState(id) : runs.filter((r) => r.stage !== 'done').at(-1);
   if (!s) throw new Error('没有未完成的运行');
   console.log(c.dim(`继续运行 ${s.id}，当前阶段：${s.stage === 'done' ? '完成' : STAGE_NAMES[s.stage]}`));
-  await drive(s);
+  await drive(s, new TerminalDesk());
 }
 
 async function cmdList() {
