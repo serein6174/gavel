@@ -1,7 +1,10 @@
 // 拍板台接口：阶段逻辑只提出决策卡并等待回答，展示与交互由具体实现负责（终端 / 桌面界面）。
-import type { RunState, StageId } from './store.ts';
 
-export type CardStage = StageId | 'done';
+// 拍板台只需要知道是哪次运行；具体状态结构由引擎和各个实现自己约定
+export interface RunRef { id: string }
+
+// 积木编号
+export type CardStage = string;
 
 export type Artifact =
   | { kind: 'markdown'; label: string; path: string }
@@ -30,8 +33,9 @@ export interface DecisionCard {
   // compare：前两个产出左右并排
   layout?: 'compare';
   actions: Action[];
-  // 带 back 动作时可回退的阶段
-  backTo?: StageId[];
+  // 带 back 动作时可回退的阶段，以及它们给人看的名字
+  backTo?: string[];
+  stageNames?: Record<string, string>;
   // issues 动作的候选问题
   issues?: string[];
 }
@@ -40,7 +44,7 @@ export interface Answer {
   key: string;
   text?: string;
   issues?: string[];
-  stage?: StageId;
+  stage?: string;
 }
 
 export interface ProgressEvent {
@@ -53,12 +57,12 @@ export interface ProgressEvent {
 export type NoticeLevel = 'info' | 'warn' | 'ok' | 'error';
 
 export interface Desk {
-  enterStage(s: RunState, stage: CardStage, subtitle: string): void;
-  decide(s: RunState, card: DecisionCard): Promise<Answer>;
+  enterStage(s: RunRef, stage: CardStage, subtitle: string, name?: string): void;
+  decide(s: RunRef, card: DecisionCard): Promise<Answer>;
   // 创意阶段：展示模型回复、读取用户下一句；返回 null 表示「定方向」
-  chatReply(s: RunState, text: string): void;
-  chatInput(s: RunState): Promise<string | null>;
-  progress(s: RunState, ev: ProgressEvent): void;
-  notice(s: RunState, level: NoticeLevel, text: string): void;
-  stateChanged?(s: RunState): void;
+  chatReply(s: RunRef, text: string): void;
+  chatInput(s: RunRef): Promise<string | null>;
+  progress(s: RunRef, ev: ProgressEvent): void;
+  notice(s: RunRef, level: NoticeLevel, text: string): void;
+  stateChanged?(s: RunRef): void;
 }

@@ -181,7 +181,7 @@ export class RunManager {
         this.push(id);
       },
       stateChanged: (s) => {
-        l.state = s;
+        l.state = s as RunState;
         this.push(id);
       },
     };

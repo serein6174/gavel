@@ -8,7 +8,7 @@ const NOTICE_COLOR: Record<NoticeLevel, (s: string) => string> = { info: c.dim, 
 
 export class TerminalDesk implements Desk {
   enterStage(_s: RunState, stage: CardStage, subtitle: string) {
-    title(`${stage === 'done' ? '完成' : STAGE_NAMES[stage]}　${subtitle}`);
+    title(`${stage === 'done' ? '完成' : (STAGE_NAMES as Record<string, string>)[stage]}　${subtitle}`);
   }
 
   async decide(_s: RunState, card: DecisionCard): Promise<Answer> {
@@ -39,7 +39,7 @@ export class TerminalDesk implements Desk {
         case 'back': {
           const prev = card.backTo ?? [];
           const bk = await choose('回退到哪一步？（该步及之后的产出会重跑）', [
-            ...prev.map((p, i) => ({ key: String(i + 1), label: STAGE_NAMES[p] })),
+            ...prev.map((p, i) => ({ key: String(i + 1), label: (STAGE_NAMES as Record<string, string>)[p] })),
             { key: 'x', label: '取消' },
           ]);
           if (bk === 'x') continue;

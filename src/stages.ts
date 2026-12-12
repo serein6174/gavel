@@ -37,7 +37,7 @@ const backTo = (cur: StageId) => STAGES.slice(0, STAGES.indexOf(cur));
 
 // 处理回退：记录决策、作废目标阶段及之后的产出
 async function goBack(s: RunState, cur: StageId, a: Answer): Promise<StageId> {
-  const to = a.stage!;
+  const to = a.stage! as StageId;
   await decide(s, cur, 'back', to);
   await clearFrom(s, to);
   s.fixIssues = undefined;
