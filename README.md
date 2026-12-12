@@ -75,13 +75,13 @@ cp templates/default/template.yaml ~/.gavel/templates/mine/
 ```json
 {
   "apiModels": [
-    { "name": "deepseek", "baseUrl": "https://api.deepseek.com/v1", "model": "deepseek-chat", "keyEnv": "DEEPSEEK_API_KEY", "priceIn": 0.27, "priceOut": 1.1 }
+    { "name": "deepseek", "baseUrl": "https://api.deepseek.com/v1", "model": "deepseek-chat", "keyEnv": "DEEPSEEK_API_KEY", "priceIn": 1, "priceOut": 2 }
   ]
 }
 ```
 
 - `keyEnv` 是存放密钥的环境变量名，密钥本身不写进设置文件。
-- `priceIn`、`priceOut` 是每百万 token 的美元价格，可以不写，不写就不统计这个模型的花费。
+- `priceIn`、`priceOut` 是每百万 token 的美元价格，例子里的 1 和 2 只是占位，按你那家的实际价格填；不写就不统计这个模型的花费。
 - 登记之后，新建运行时就能把它选给某个角色。
 
 接口模型没有工具，读不了仓库也改不了文件，所以只能用在评审、规划、对话这类步骤上（它只根据给它的内容判断），不能当主笔和复核。设置页里目前还没有登记接口模型的界面，要手改这个文件。
