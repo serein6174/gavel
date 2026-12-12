@@ -173,8 +173,9 @@ test('随机回退与编辑后，有效集合与朴素参照一致（200 组）'
         stamp(s.id);
       } else if (op < 0.8) {
         const id = pick(finals);
+        // 回退：目标和排在它后面的积木都要重跑
         await reopen(run, t, id);
-        delete sawDeps[id];
+        for (const s of stages.slice(stages.findIndex((x) => x.id === id))) delete sawDeps[s.id];
       } else {
         // 人工编辑：只有上游都有效的定稿才编辑得了
         const id = pick(finals);

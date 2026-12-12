@@ -1,0 +1,70 @@
+// 执行：一个模型在工作区里按输入动手改，每次尝试结束存成一个版本。
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { renderPrompt } from '../../packs/types.ts';
+import { attemptDir, nodeOf, outputFile } from '../../state.ts';
+import { agent, ask, decide, goBack, inputVars, nextName, pending, promptText, read, type KindHandler } from '../ctx.ts';
+
+export const execute: KindHandler = {
+  subtitle: () => '1 个模型：按定稿方案执行',
+
+  async produce(ctx, stage, a) {
+    const { run, ws, desk } = ctx;
+    const node = nodeOf(run, stage.id);
+    const dir = attemptDir(run.id, stage.id, a.n);
+    // 第几轮：这块积木让模型跑过几次（人工改动不算）
+    const earlier = node.attempts.filter((x) => x.by !== 'human' && x.n < a.n);
+    const round = earlier.length + 1;
+    await ws.ensure();
+
+    let prompt: string;
+    let resume: string | undefined;
+    if (node.feedback) {
+      // 在上一版基础上修，续接同一会话，保留上下文；上次被打断留下的半成品先清掉
+      if (!(await ws.isClean())) await ws.resetTo(await ws.head());
+      prompt = renderPrompt(promptText(ctx, stage.fix!), { feedback: node.feedback });
+      resume = node.session;
+    } else {
+      await ws.resetTo(ws.ref.baseSha);
+      prompt = renderPrompt(promptText(ctx, stage.prompt!), await inputVars(ctx, stage));
+    }
+    desk.notice(run, 'info', ws.describe());
+    const r = await agent(ctx, stage, a, `exec-${round}`, stage.role!, {
+      access: 'write', system: stage.system ? promptText(ctx, stage.system) : undefined, prompt, resume,
+    });
+    node.session = r.sessionId;
+    const committed = await ws.commit(`gavel: ${stage.name}第 ${round} 轮`);
+    if (!committed) desk.notice(run, 'warn', '本轮没有产生代码改动');
+
+    // 执行日志一轮轮往下接，复核看得到全过程
+    const last = earlier.findLast((x) => x.status === 'done');
+    const before = last ? await read(outputFile(run, last, 'log')) : '';
+    const log = join(dir, 'exec-log.md');
+    await writeFile(log, `${before}\n\n# 第 ${round} 轮${node.feedback ? '（修复复核问题）' : ''}\n\n${r.text}\n`);
+    const patch = join(dir, ctx.pack.types.changeset.file);
+    await writeFile(patch, await ws.diff());
+    // 改动集的哈希就是版本号
+    return { outputs: { main: { file: patch, hash: await ws.head() }, log }, sessionId: r.sessionId };
+  },
+
+  async gate(ctx, stage) {
+    const a = pending(ctx, stage);
+    const ans = await ask(ctx, stage, {
+      title: `拍板：${stage.name}产出`,
+      summary: '改动统计：\n' + ((await ctx.ws.diffStat()) || '（无改动）'),
+      artifacts: [
+        { kind: 'diff', label: '完整改动', path: outputFile(ctx.run, a, 'main') },
+        { kind: 'markdown', label: '执行日志', path: outputFile(ctx.run, a, 'log') },
+      ],
+      actions: [
+        { key: 'y', label: `交给${nextName(ctx, stage)}` },
+        { key: 'r', label: '附意见，在当前基础上继续改', input: 'text', inputPrompt: `给${stage.name}的修改意见` },
+        { key: 'x', label: '推倒重来（回到基线重新实现）', danger: true },
+      ],
+    });
+    if (ans.key === 'y') { await decide(ctx, stage, 'approve'); return { type: 'final' }; }
+    if (ans.key === 'r') { await decide(ctx, stage, 'revise', ans.text); return { type: 'redo', feedback: ans.text }; }
+    if (ans.key === 'x') { await decide(ctx, stage, 'restart'); return { type: 'redo', fresh: true }; }
+    return goBack(ctx, stage, ans);
+  },
+};

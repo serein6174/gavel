@@ -1,0 +1,77 @@
+// 对话：人和一个模型多轮讨论，定下来后由模型浓缩成一份文档。
+import { appendFile, mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { renderPrompt } from '../../packs/types.ts';
+import { attemptDir, nodeOf, outputFile } from '../../state.ts';
+import { agent, ask, decide, editCopy, goBack, humanAttempt, inputVars, nextName, pending, promptText, read, save, stageDirOf, takeEdit, typeOf, type KindHandler } from '../ctx.ts';
+
+export const chat: KindHandler = {
+  subtitle: () => '我 + 1 个模型：一起发散、定方向',
+
+  async produce(ctx, stage, a) {
+    const { run, desk } = ctx;
+    const node = nodeOf(run, stage.id);
+    const type = typeOf(ctx, stage);
+    const access = stage.access === 'none' ? 'none' : 'read';
+    // 对话记录跟着积木走，不跟着某一次尝试：回去继续聊时接着写
+    await mkdir(stageDirOf(ctx, stage), { recursive: true });
+    const log = (who: string, text: string) => appendFile(join(stageDirOf(ctx, stage), 'chat.md'), `\n## ${who}\n\n${text}\n`);
+    const system = promptText(ctx, stage.system!);
+
+    // 第一次进来，把输入当作开场白；之前聊过就接着聊
+    let msg: string | null | undefined;
+    if (node.session) desk.notice(run, 'info', '（继续之前的对话）');
+    else {
+      const vars = await inputVars(ctx, stage);
+      msg = stage.inputs.length === 1 ? vars.input1 : vars.inputs;
+      await log('我', msg);
+    }
+    for (;;) {
+      if (msg) {
+        const r = await agent(ctx, stage, a, 'chat', stage.role!, { access, system, prompt: msg, resume: node.session });
+        node.session = r.sessionId;
+        await save(ctx);
+        await log('模型', r.text);
+        desk.chatReply(run, r.text);
+      }
+      msg = await desk.chatInput(run);
+      if (msg === null) break;
+      if (!msg.trim()) { msg = undefined; continue; }
+      await log('我', msg);
+    }
+
+    const r = await agent(ctx, stage, a, 'finalize', stage.role!, {
+      access: 'none', prompt: renderPrompt(promptText(ctx, stage.finalize!), {}), schema: type.schema, resume: node.session,
+    });
+    const file = join(attemptDir(run.id, stage.id, a.n), type.file);
+    await writeFile(file, type.schema && type.render ? type.render(r.structured) : r.text);
+    return { outputs: { main: file }, sessionId: node.session };
+  },
+
+  async gate(ctx, stage) {
+    const type = typeOf(ctx, stage);
+    for (;;) {
+      const a = pending(ctx, stage);
+      const file = outputFile(ctx.run, a, 'main');
+      const draft = await editCopy(ctx, stage, file);
+      const ans = await ask(ctx, stage, {
+        title: `拍板：${type.label}`,
+        summary: await read(file),
+        artifacts: [{ kind: 'markdown', label: type.label, path: file }],
+        actions: [
+          { key: 'y', label: `通过，进入${nextName(ctx, stage)}` },
+          { key: 'e', label: `直接编辑${type.short ?? type.label}`, input: 'edit', editPath: draft },
+          { key: 'c', label: '回去继续聊，再重新生成' },
+        ],
+      });
+      if (ans.key === 'y') { await decide(ctx, stage, 'approve'); return { type: 'final' }; }
+      if (ans.key === 'e') {
+        const text = await takeEdit(ctx, draft);
+        if (text !== null) { await humanAttempt(ctx, stage, a, { set: { main: text } }); await decide(ctx, stage, 'edit'); }
+        continue;
+      }
+      if (ans.key === 'c') { await decide(ctx, stage, 'continue-chat'); return { type: 'redo' }; }
+      return goBack(ctx, stage, ans);
+    }
+  },
+};

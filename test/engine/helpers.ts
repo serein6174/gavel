@@ -25,6 +25,18 @@ export function useFake(name: string): string {
   return script;
 }
 
+export interface FakeResponse { when: string; text?: string; structured?: any; writes?: Record<string, string>; times?: number; fail?: string }
+
+// 在默认脚本的基础上改几条响应，写成一份新脚本并启用
+export function useFakeWith(edit: (responses: FakeResponse[]) => FakeResponse[]): string {
+  const base: FakeResponse[] = JSON.parse(readFileSync(join(here, 'fake', 'default.json'), 'utf8')).responses;
+  const dir = mkdtempSync(join(tmpdir(), 'gavel-test-fake-'));
+  const script = join(dir, 'custom.json');
+  writeFileSync(script, JSON.stringify({ responses: edit(base) }));
+  process.env.GAVEL_FAKE_AGENTS = script;
+  return script;
+}
+
 export interface Call { agent: string; access: string; cwd: string; system: string; prompt: string; resume: string | null; hasSchema: boolean }
 
 export function readCalls(script: string): Call[] {

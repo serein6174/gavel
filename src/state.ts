@@ -186,18 +186,17 @@ export function redo(run: RunV2, t: Template, stageId: string, opts: { feedback?
   if (opts.fresh) for (const l of loopsOf(t, stageId)) run.loops[l.loop] = { iter: 1 };
 }
 
-// 回退到某块积木：它重跑，它和它之后的积木都丢掉意见和待修复问题，相关循环的轮次归 1。
+// 回退到某块积木：它和排在它之后的积木全部重跑（即使重跑出来的内容碰巧和上次一样），
+// 同时丢掉意见和待修复问题，相关循环的轮次归 1。
 // 会话留着（对话积木回退后接着聊；执行积木没有待修复问题时本来就不续接）。
-// 下游的尝试记录不动，靠指纹自己失效。
 export async function reopen(run: RunV2, t: Template, stageId: string): Promise<void> {
   const all = order(t);
   const from = all.findIndex((s) => s.id === stageId);
   if (from < 0) throw new Error(`模板里没有积木 ${stageId}`);
-  const target = nodeOf(run, stageId);
-  target.final = undefined;
-  target.gen += 1;
+  nodeOf(run, stageId).final = undefined;
   for (const s of all.slice(from)) {
     const node = nodeOf(run, s.id);
+    node.gen += 1;
     node.feedback = undefined;
     for (const l of loopsOf(t, s.id)) run.loops[l.loop] = { iter: 1 };
   }
@@ -225,12 +224,20 @@ export function newRun(init: Pick<RunV2, 'id' | 'params' | 'workspace' | 'templa
 
 const stateFile = (id: string) => join(runDir(id), 'state.json');
 
+// 并行的模型调用会同时要求存盘，同一次运行的写入排队进行
+const saving = new Map<string, Promise<void>>();
+
 // 先写临时文件再改名，进程被杀也不会留下半个状态文件
-export async function saveRun(run: RunV2): Promise<void> {
-  await mkdir(runDir(run.id), { recursive: true });
-  const tmp = `${stateFile(run.id)}.tmp`;
-  await writeFile(tmp, JSON.stringify(run, null, 2));
-  await rename(tmp, stateFile(run.id));
+export function saveRun(run: RunV2): Promise<void> {
+  const write = async () => {
+    await mkdir(runDir(run.id), { recursive: true });
+    const tmp = `${stateFile(run.id)}.tmp`;
+    await writeFile(tmp, JSON.stringify(run, null, 2));
+    await rename(tmp, stateFile(run.id));
+  };
+  const next = (saving.get(run.id) ?? Promise.resolve()).then(write, write);
+  saving.set(run.id, next);
+  return next;
 }
 
 type LegacyConverter = (id: string, old: unknown) => Promise<RunV2>;
