@@ -66,7 +66,8 @@ export interface Template {
   name: string;
   description?: string;
   params: Record<string, { type: 'text'; label?: string }>;
-  roles: Record<string, { default: string }>;
+  // 角色：默认用哪个模型，以及给人看的名字
+  roles: Record<string, { default: string; label?: string }>;
   constraints: Constraint[];
   stages: NodeSpec[];
   dir: string;

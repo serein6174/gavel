@@ -3,7 +3,9 @@ import type { GavelApi, RunView } from '../src/view.ts';
 
 const api: GavelApi = {
   listRuns: () => ipcRenderer.invoke('runs:list'),
-  newRun: (repo, request, agents) => ipcRenderer.invoke('runs:new', repo, request, agents),
+  listTemplates: () => ipcRenderer.invoke('templates:list'),
+  checkRoles: (templateId, roles) => ipcRenderer.invoke('templates:check', templateId, roles),
+  newRun: (repo, request, templateId, roles) => ipcRenderer.invoke('runs:new', repo, request, templateId, roles),
   resume: (id) => ipcRenderer.invoke('runs:resume', id),
   answer: (id, a) => ipcRenderer.invoke('runs:answer', id, a),
   chat: (id, text) => ipcRenderer.invoke('runs:chat', id, text),

@@ -1,6 +1,6 @@
 import type { RunView } from '../../../src/view.ts';
 import type { Page } from '../App.tsx';
-import { STAGES, STAGE_NAMES } from '../api.ts';
+import { stageLabel } from '../api.ts';
 
 const GROUPS: { title: string; match: (v: RunView) => boolean; dot: string }[] = [
   { title: '等你拍板', match: (v) => v.status === 'waiting' || v.status === 'chat', dot: 'bg-accent' },
@@ -10,8 +10,8 @@ const GROUPS: { title: string; match: (v: RunView) => boolean; dot: string }[] =
 ];
 
 function stageTag(v: RunView) {
-  if (v.stage === 'done') return '完成';
-  return `0${(STAGES as readonly string[]).indexOf(v.stage) + 1} ${STAGE_NAMES[v.stage]}`;
+  if (v.stage === 'done') return v.stages.length ? '完成' : '';
+  return stageLabel(v, v.stage);
 }
 
 export function Sidebar({ runs, page, onPage }: { runs: RunView[]; page: Page; onPage: (p: Page) => void }) {

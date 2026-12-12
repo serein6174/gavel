@@ -1,8 +1,13 @@
 import { Markdown } from './Markdown.tsx';
 
+// 匿名名字在评分表里的字段名
+const KEY: Record<string, string> = { 甲: 'jia', 乙: 'yi', 丙: 'bing', 丁: 'ding', 戊: 'wu', 己: 'ji', 庚: 'geng', 辛: 'xin' };
+const COLORS = ['bg-accent', 'bg-[#8f8aff]', 'bg-[#e0a458]', 'bg-[#e07a9a]'];
+
 interface Review {
-  map: { 甲: string; 乙: string };
-  scores: { criterion: string; jia: number; yi: number; note: string }[];
+  // 匿名名字 → 候选原名
+  map: Record<string, string>;
+  scores: ({ criterion: string; note: string } & Record<string, number | string>)[];
   recommendation: string;
   rationale: string;
 }
@@ -19,33 +24,36 @@ function Bar({ v, win, color }: { v: number; win: boolean; color: string }) {
 }
 
 export function ReviewView({ data }: { data: Review }) {
-  const sum = (k: 'jia' | 'yi') => data.scores.reduce((a, s) => a + s[k], 0);
-  const label = (k: '甲' | '乙') => `${k}（方案 ${data.map[k]}）`;
+  const names = Object.keys(data.map);
+  const score = (s: Review['scores'][number], name: string) => Number(s[KEY[name]] ?? 0);
+  const sum = (name: string) => data.scores.reduce((a, s) => a + score(s, name), 0);
+  const label = (name: string) => `${name}（方案 ${data.map[name]}）`;
   return (
     <div className="space-y-5">
       <div className="flex items-center gap-4 rounded-lg border border-accent-dim/60 bg-accent-dim/15 px-4 py-3">
         <div className="text-sm text-mute">推荐</div>
-        <div className="text-xl font-semibold text-accent">{data.recommendation === '合并' ? '合并两份' : label(data.recommendation as '甲' | '乙')}</div>
-        <div className="ml-auto text-xs text-mute">总分　甲 {sum('jia')}　·　乙 {sum('yi')}</div>
+        <div className="text-xl font-semibold text-accent">{data.recommendation === '合并' ? `合并${names.length === 2 ? '两' : names.length}份` : label(data.recommendation)}</div>
+        <div className="ml-auto text-xs text-mute">总分　{names.map((n) => `${n} ${sum(n)}`).join('　·　')}</div>
       </div>
       <table className="w-full text-sm">
         <thead>
           <tr className="text-left text-xs text-mute">
             <th className="pb-2 font-normal">维度</th>
-            <th className="pb-2 font-normal">{label('甲')}</th>
-            <th className="pb-2 font-normal">{label('乙')}</th>
+            {names.map((n) => <th key={n} className="pb-2 font-normal">{label(n)}</th>)}
             <th className="pb-2 font-normal">说明</th>
           </tr>
         </thead>
         <tbody>
-          {data.scores.map((s) => (
-            <tr key={s.criterion} className="border-t border-line align-top">
-              <td className="py-2.5 pr-3 font-medium whitespace-nowrap">{s.criterion}</td>
-              <td className="py-2.5 pr-3"><Bar v={s.jia} win={s.jia >= s.yi} color="bg-accent" /></td>
-              <td className="py-2.5 pr-3"><Bar v={s.yi} win={s.yi >= s.jia} color="bg-[#8f8aff]" /></td>
-              <td className="py-2.5 text-xs leading-relaxed text-mute">{s.note}</td>
-            </tr>
-          ))}
+          {data.scores.map((s) => {
+            const best = Math.max(...names.map((n) => score(s, n)));
+            return (
+              <tr key={s.criterion} className="border-t border-line align-top">
+                <td className="py-2.5 pr-3 font-medium whitespace-nowrap">{s.criterion}</td>
+                {names.map((n, i) => <td key={n} className="py-2.5 pr-3"><Bar v={score(s, n)} win={score(s, n) >= best} color={COLORS[i % COLORS.length]} /></td>)}
+                <td className="py-2.5 text-xs leading-relaxed text-mute">{s.note}</td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
       <div>

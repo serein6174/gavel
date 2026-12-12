@@ -1,6 +1,10 @@
 // 给界面和命令行看的运行概况：每块积木现在是什么状态、流程走到哪了。
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Artifact } from '../desk.ts';
 import { codePack } from '../packs/code/index.ts';
-import { currentAttempt, isValid, nextStage, templateDirOf, type RunV2 } from '../state.ts';
+import { currentAttempt, finalAttempt, isValid, nextStage, outputFile, templateDirOf, type RunV2 } from '../state.ts';
+import { runDir } from '../store.ts';
 import { loadTemplate } from '../template/load.ts';
 import type { StageSpec, Template } from '../template/types.ts';
 import { order } from '../template/validate.ts';
@@ -14,6 +18,9 @@ export interface StageView {
   kind: StageSpec['kind'];
   // 谁来做，如「2 个模型」
   desc: string;
+  // 有几个模型参与、人是否亲自参与（对话、交付）
+  models: number;
+  human: boolean;
   status: StageStatus;
 }
 
@@ -33,11 +40,47 @@ export function stageViews(run: RunV2, t: Template): StageView[] {
     else if (node?.attempts.at(-1)?.status === 'running') status = 'running';
     else if (currentAttempt(run, t, s.id)) status = 'awaiting';
     else if (node?.final !== undefined) status = 'stale';
-    return { id: s.id, name: s.name, kind: s.kind, desc: desc(s), status };
+    const human = s.kind === 'chat' || s.kind === 'deliver';
+    const models = s.kind === 'deliver' ? 0 : (s.roles?.length ?? 1);
+    return { id: s.id, name: s.name, kind: s.kind, desc: desc(s), models, human, status };
   });
 }
 
 // 流程现在停在哪块积木；走完了返回 null
 export function currentStage(run: RunV2, t: Template): StageSpec | null {
   return run.done ? null : nextStage(run, t);
+}
+
+// 某块积木目前能看的产出（等拍板的、定稿的，或最近一次跑完的），供界面查看历史
+export function stageArtifacts(run: RunV2, t: Template, stageId: string): { artifacts: Artifact[]; layout?: 'compare' } {
+  const s = order(t).find((x) => x.id === stageId);
+  const node = run.nodes[stageId];
+  const a = s && (currentAttempt(run, t, stageId) ?? finalAttempt(run, stageId) ?? node?.attempts.findLast((x) => x.status === 'done'));
+  if (!s || !a || s.kind === 'deliver') return { artifacts: [] };
+  const type = codePack.types[s.output!.type];
+  const f = (name: string) => outputFile(run, a, name);
+  const md = (label: string, path: string): Artifact => ({ kind: 'markdown', label, path });
+  let list: Artifact[] = [];
+  switch (s.kind) {
+    case 'chat':
+      list = [md(type.label, f('main')), md('对话记录', join(runDir(run.id), 'stages', s.id, 'chat.md'))];
+      break;
+    case 'parallel':
+      list = Object.keys(a.outputs).sort().map((k) => md(`${type.label} ${k}（${run.roles[s.roles![k.charCodeAt(0) - 65]]}）`, f(k)));
+      break;
+    case 'judge':
+      list = [
+        'scores' in a.outputs ? { kind: 'review', label: codePack.types.scores.label, json: f('scores'), md: f('report') } : md(codePack.types.scores.label, f('report')),
+        md(`定稿${type.label}`, f('main')),
+      ];
+      break;
+    case 'execute':
+      list = [{ kind: 'diff', label: type.label, path: f('main') }, md('执行日志', f('log'))];
+      break;
+    case 'verify':
+      list = [{ kind: 'verify', label: type.label, json: f('main'), md: f('report') }];
+      break;
+  }
+  const artifacts = list.filter((x) => existsSync(x.kind === 'review' || x.kind === 'verify' ? x.json : x.path));
+  return { artifacts, layout: s.kind === 'parallel' && artifacts.length === 2 ? 'compare' : undefined };
 }

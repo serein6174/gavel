@@ -6,8 +6,8 @@ params:
   request: { type: text, label: 需求 }
 
 roles:
-  author:   { default: claude }
-  reviewer: { default: codex }
+  author:   { default: claude, label: 主笔 }
+  reviewer: { default: codex, label: 复核 }
 
 constraints:
   - { differ: [author, reviewer], by: model, level: prefer, message: 注意：复核与主笔是同一个模型 }

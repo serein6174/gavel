@@ -1,10 +1,12 @@
 // 主进程推给界面的运行视图，以及双方共用的 IPC 类型。界面只引用类型。
 import type { AgentKind } from './agents.ts';
 import type { Answer, Artifact, CardStage, DecisionCard, NoticeLevel, ProgressEvent } from './desk.ts';
-import type { AgentAssign, Settings } from './settings.ts';
-import type { RunState, StageId } from './store.ts';
+import type { StageView } from './engine/status.ts';
+import type { Settings } from './settings.ts';
 
-// running 模型在干活；waiting 等拍板；chat 创意阶段等你回复；paused 未在运行（可继续）
+export type { StageView } from './engine/status.ts';
+
+// running 模型在干活；waiting 等拍板；chat 对话积木等你回复；paused 未在运行（可继续）
 export type RunStatus = 'running' | 'waiting' | 'chat' | 'paused' | 'error' | 'done';
 
 export interface ChatMsg { who: 'me' | 'model'; text: string }
@@ -15,7 +17,11 @@ export interface RunView {
   repo: string;
   repoName: string;
   request: string;
+  // 流程现在停在哪块积木；走完了是 done
   stage: CardStage;
+  // 按执行顺序排好的全部积木
+  stages: StageView[];
+  templateName: string;
   status: RunStatus;
   card?: DecisionCard;
   chat: ChatMsg[];
@@ -23,7 +29,8 @@ export interface RunView {
   notices: Notice[];
   error?: string;
   costUsd: number;
-  agents: RunState['agents'];
+  // 角色 → 模型
+  roles: Record<string, string>;
   branch: string;
   worktree: string;
   baseSha: string;
@@ -31,6 +38,18 @@ export interface RunView {
 }
 
 export interface StageArtifacts { artifacts: Artifact[]; layout?: 'compare' }
+
+// 新建运行时可选的流程模板
+export interface TemplateView {
+  id: string;
+  name: string;
+  description?: string;
+  // 角色和它默认用的模型（已经套上了你上次的选择）
+  roles: { name: string; label: string; default: string }[];
+  builtin: boolean;
+  // 模板写错了时的原因，这种模板不能用
+  error?: string;
+}
 
 export interface EnvCheck {
   agent: AgentKind;
@@ -42,7 +61,10 @@ export interface EnvCheck {
 
 export interface GavelApi {
   listRuns(): Promise<RunView[]>;
-  newRun(repo: string, request: string, agents: AgentAssign): Promise<string>;
+  listTemplates(): Promise<TemplateView[]>;
+  // 检查角色选的模型是否满足模板的约束：errors 不能开始，warnings 只是提醒
+  checkRoles(templateId: string, roles: Record<string, string>): Promise<{ errors: string[]; warnings: string[] }>;
+  newRun(repo: string, request: string, templateId: string, roles: Record<string, string>): Promise<string>;
   resume(id: string): Promise<void>;
   answer(id: string, a: Answer): Promise<void>;
   chat(id: string, text: string | null): Promise<void>;
@@ -53,6 +75,6 @@ export interface GavelApi {
   getSettings(): Promise<Settings & { env: { claudeConfigDir?: string } }>;
   saveSettings(s: Settings): Promise<void>;
   checkEnv(ping: boolean): Promise<EnvCheck[]>;
-  stageArtifacts(id: string, stage: StageId): Promise<StageArtifacts>;
+  stageArtifacts(id: string, stage: string): Promise<StageArtifacts>;
   onRun(cb: (v: RunView) => void): () => void;
 }

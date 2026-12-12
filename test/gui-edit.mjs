@@ -1,4 +1,5 @@
-// 编辑器（不调用模型：运行停在简报已生成的创意阶段）：GAVEL_HOME=<目录> node test/gui-edit.mjs <截图目录>
+// 编辑器（不调用模型：运行停在方向简报的决策卡上）。先用 node test/make-fixtures.ts <数据目录> 造数据：
+// GAVEL_HOME=<数据目录>/brief GAVEL_FAKE_AGENTS=<数据目录>/brief/fake.json node test/gui-edit.mjs <截图目录>
 import { _electron as electron } from 'playwright-core';
 import { join } from 'node:path';
 

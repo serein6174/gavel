@@ -1,5 +1,4 @@
 import type { RunView } from '../../../src/view.ts';
-import { STAGES, STAGE_DESC, STAGE_NAMES } from '../api.ts';
 
 function Cube({ state }: { state: 'done' | 'active' | 'todo' }) {
   const [top, left, right] =
@@ -13,43 +12,48 @@ function Cube({ state }: { state: 'done' | 'active' | 'todo' }) {
   );
 }
 
+// 流程的积木由模板决定，这里只按顺序画出来
 export function Pipeline({ run, viewing, onView }: { run: RunView; viewing?: string; onView?: (stage: string) => void }) {
-  const cur = run.stage === 'done' ? STAGES.length : (STAGES as readonly string[]).indexOf(run.stage);
+  const n = run.stages.length;
+  if (!n) return null;
+  const cur = run.stage === 'done' ? n : run.stages.findIndex((s) => s.id === run.stage);
+  const cols = { gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` };
+  // 时间线两端各留半格，正好对着第一块和最后一块积木的中心
+  const edge = `${50 / n}%`;
   return (
     <div className="border-b border-line px-6 pb-4 pt-2">
-      <div className="grid grid-cols-5">
-        {STAGES.map((st, i) => {
-          const state = i < cur ? 'done' : i === cur ? 'active' : 'todo';
-          const cubes = st === 'plan' ? 2 : 1;
-          // 已经过的阶段可以点开查看当时的产出
-          const clickable = i < cur || (i === cur && !!run.card);
+      <div className="grid" style={cols}>
+        {run.stages.map((st, i) => {
+          const state = st.status === 'final' ? 'done' : i === cur ? 'active' : 'todo';
+          // 有过产出的阶段可以点开查看
+          const clickable = st.kind !== 'deliver' && (st.status === 'final' || st.status === 'stale' || st.status === 'awaiting');
           return (
-            <div key={st} onClick={() => clickable && onView?.(st)} title={clickable ? '查看这一步的产出' : undefined}
-              className={`flex flex-col items-center gap-1.5 rounded-lg py-1 ${clickable ? 'cursor-pointer hover:bg-panel2' : ''} ${viewing === st ? 'bg-panel2 ring-1 ring-accent-dim' : ''}`}>
+            <div key={st.id} onClick={() => clickable && onView?.(st.id)} title={clickable ? '查看这一步的产出' : undefined}
+              className={`flex flex-col items-center gap-1.5 rounded-lg py-1 ${clickable ? 'cursor-pointer hover:bg-panel2' : ''} ${viewing === st.id ? 'bg-panel2 ring-1 ring-accent-dim' : ''}`}>
               <div className={`text-sm font-semibold ${state === 'todo' ? 'text-mute' : 'text-ink'}`}>
-                <span className="mr-1.5 text-accent">0{i + 1}</span>
-                {STAGE_NAMES[st]}
+                <span className="mr-1.5 text-accent">{String(i + 1).padStart(2, '0')}</span>
+                {st.name}
               </div>
-              <div className="flex items-center gap-1">
-                {st === 'brief' && (
+              <div className="flex h-9 items-center gap-1">
+                {st.human && (
                   <span className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold ${state === 'todo' ? 'bg-line text-mute' : 'bg-accent text-bg'}`}>我</span>
                 )}
-                {Array.from({ length: cubes }, (_, k) => <Cube key={k} state={state} />)}
+                {Array.from({ length: st.models }, (_, k) => <Cube key={k} state={state} />)}
               </div>
-              <div className="text-xs text-mute">{STAGE_DESC[st]}</div>
+              <div className="text-xs text-mute">{st.status === 'stale' ? '上游变了，要重跑' : st.desc}</div>
             </div>
           );
         })}
       </div>
       {/* 拍板时间线 */}
-      <div className="relative mt-3 grid grid-cols-5">
-        <div className="absolute left-[10%] right-[10%] top-[5px] h-px bg-line" />
-        <div className="absolute left-[10%] top-[5px] h-px bg-accent transition-all" style={{ width: `${Math.min(cur, 4) * 20}%` }} />
-        {STAGES.map((st, i) => {
-          const passed = i < cur;
+      <div className="relative mt-3 grid" style={cols}>
+        <div className="absolute top-[5px] h-px bg-line" style={{ left: edge, right: edge }} />
+        <div className="absolute top-[5px] h-px bg-accent transition-all" style={{ left: edge, width: `${(Math.min(Math.max(cur, 0), n - 1) * 100) / n}%` }} />
+        {run.stages.map((st, i) => {
+          const passed = st.status === 'final';
           const waiting = i === cur && (run.status === 'waiting' || run.status === 'chat');
           return (
-            <div key={st} className="relative flex flex-col items-center">
+            <div key={st.id} className="relative flex flex-col items-center">
               <span className={`h-[11px] w-[11px] ${passed ? 'bg-accent' : waiting ? 'pulse bg-accent' : 'bg-line'}`} />
               <span className={`mt-1 text-xs ${passed || waiting ? 'text-accent' : 'text-mute'}`}>{waiting ? '等你拍板' : '拍板'}</span>
             </div>

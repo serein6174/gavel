@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import type { Action, Answer, Artifact, DecisionCard } from '../../../src/desk.ts';
 import type { RunView } from '../../../src/view.ts';
-import { api, STAGE_NAMES } from '../api.ts';
+import { api } from '../api.ts';
 import { ArtifactView } from './ArtifactView.tsx';
 import { Editor } from './Editor.tsx';
 
@@ -15,7 +15,8 @@ export function Artifacts({ artifacts, layout, version = 0 }: { artifacts: Artif
   const [tab, setTab] = useState(0);
   useEffect(() => setTab(0), [artifacts]);
   if (!artifacts.length) return null;
-  if (layout === 'compare' && artifacts.length >= 2) {
+  // 正好两份才并排；更多就用标签页切换
+  if (layout === 'compare' && artifacts.length === 2) {
     return (
       <div className="grid h-full min-h-0 grid-cols-2 divide-x divide-line">
         {artifacts.slice(0, 2).map((a, i) => (
@@ -79,8 +80,8 @@ export function CardPanel({ run, card }: { run: RunView; card: DecisionCard }) {
   };
 
   const btn = 'rounded-md px-3 py-1.5 text-sm transition disabled:opacity-40';
-  // 简报卡的摘要就是简报全文，下面已经展示
-  const showSummary = card.summary && card.stage !== 'brief';
+  // 对话积木的卡片，摘要就是产出全文，下面已经展示
+  const showSummary = card.summary && run.stages.find((s) => s.id === card.stage)?.kind !== 'chat';
 
   return (
     <div className="flex h-full flex-col">
@@ -113,7 +114,7 @@ export function CardPanel({ run, card }: { run: RunView; card: DecisionCard }) {
             <div className="flex flex-wrap gap-2">
               {(card.backTo ?? []).map((st) => (
                 <button key={st} className={`${btn} border border-line hover:border-accent-dim`} disabled={busy} onClick={() => submit({ key: pending.action.key, stage: st })}>
-                  回到 {STAGE_NAMES[st]}，从这一步重跑
+                  回到 {card.stageNames?.[st] ?? st}，从这一步重跑
                 </button>
               ))}
             </div>

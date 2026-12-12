@@ -6,12 +6,12 @@ params:
   request: { type: text, label: 需求 }
 
 roles:
-  ideator:   { default: claude }
-  planner_a: { default: claude }
-  planner_b: { default: codex }
-  judge:     { default: claude }
-  author:    { default: claude }
-  reviewer:  { default: codex }
+  ideator:   { default: claude, label: 创意 }
+  planner_a: { default: claude, label: 规划 A }
+  planner_b: { default: codex, label: 规划 B }
+  judge:     { default: claude, label: 评审 }
+  author:    { default: claude, label: 主笔 }
+  reviewer:  { default: codex, label: 复核 }
 
 constraints:
   - { differ: [planner_a, planner_b], by: model, level: prefer, message: 两个规划者是同一个模型，方案容易趋同。 }

@@ -3,9 +3,10 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { commands } from './agents.ts';
 import { legacyRoles } from './legacy.ts';
-import { HOME, type RunState } from './store.ts';
+import { HOME } from './store.ts';
 
-export type AgentAssign = RunState['agents'];
+// 旧版设置里的「阶段 → 模型」
+export type AgentAssign = Record<string, string>;
 
 export interface Settings {
   claudePath?: string;
@@ -22,8 +23,6 @@ export function rolesFor(s: Settings, templateId: string): Record<string, string
   if (s.defaultRoles?.[templateId]) return s.defaultRoles[templateId];
   return templateId === 'default' && s.defaultAgents ? legacyRoles(s.defaultAgents) : {};
 }
-
-export const DEFAULT_AGENTS: AgentAssign = { brief: 'claude', planA: 'claude', planB: 'codex', review: 'claude', exec: 'claude', verify: 'codex' };
 
 const file = join(HOME, 'settings.json');
 
@@ -42,4 +41,9 @@ export function applySettings(s: Settings) {
   if (s.claudePath) commands.claude = s.claudePath;
   if (s.codexPath) commands.codex = s.codexPath;
   if (s.claudeConfigDir) process.env.CLAUDE_CONFIG_DIR = s.claudeConfigDir;
+}
+
+export async function rememberRoles(templateId: string, roles: Record<string, string>) {
+  const s = await loadSettings();
+  await saveSettings({ ...s, defaultRoles: { ...s.defaultRoles, [templateId]: roles } });
 }

@@ -36,7 +36,7 @@ await card('拍板：复核结论', 'verify');
 await page.locator('button', { hasText: /接受/ }).first().click();
 await card('合并到仓库', 'merge');
 await click('先不合并');
-await page.waitForSelector('text=已完成', LONG);
+await page.waitForSelector('header >> text=已完成', LONG);
 await shot('done');
 await app.close();
 console.log('E2E OK');

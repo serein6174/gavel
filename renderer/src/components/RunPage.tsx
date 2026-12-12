@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
-import type { StageId } from '../../../src/store.ts';
 import type { RunView, StageArtifacts } from '../../../src/view.ts';
-import { api, STAGES, STAGE_NAMES, STATUS_TEXT } from '../api.ts';
+import { api, stageLabel, STATUS_TEXT } from '../api.ts';
 import { Artifacts, CardPanel } from './CardPanel.tsx';
 import { ChatPanel } from './ChatPanel.tsx';
 import { LogPanel } from './LogPanel.tsx';
@@ -13,11 +12,14 @@ const STATUS_COLOR: Record<string, string> = {
 
 export function RunPage({ run }: { run: RunView }) {
   const canResume = run.status === 'paused' || run.status === 'error';
-  // 创意阶段在没出卡片前显示对话；其余时间有卡片就显示卡片
-  const showChat = run.stage === 'brief' && !run.card;
-  const [viewing, setViewing] = useState<StageId | null>(null);
+  const current = run.stages.find((s) => s.id === run.stage);
+  // 对话积木在没出卡片前显示对话；其余时间有卡片就显示卡片
+  const showChat = current?.kind === 'chat' && !run.card;
+  // 主笔动过手之后才有工作区可看
+  const hasWorkspace = run.stages.some((s) => s.kind === 'execute' && s.status !== 'pending');
+  const [viewing, setViewing] = useState<string | null>(null);
   // 点当前阶段等于回到当前
-  const onView = (st: string) => setViewing(st === run.stage ? null : (st as StageId));
+  const onView = (st: string) => setViewing(st === run.stage ? null : st);
 
   return (
     <div className="flex h-full flex-col">
@@ -25,6 +27,7 @@ export function RunPage({ run }: { run: RunView }) {
         <div className="min-w-0 flex-1">
           <div className="flex items-baseline gap-3">
             <h1 className="text-lg font-semibold">{run.repoName}</h1>
+            {run.templateName && <span className="rounded border border-line px-1.5 py-0.5 text-xs text-mute">{run.templateName}</span>}
             <span className={`text-sm ${STATUS_COLOR[run.status]}`}>{STATUS_TEXT[run.status]}</span>
             <span className="text-xs text-mute">${run.costUsd.toFixed(2)}</span>
           </div>
@@ -36,7 +39,7 @@ export function RunPage({ run }: { run: RunView }) {
               {run.status === 'error' ? '重试本阶段' : '继续'}
             </button>
           )}
-          {run.stage !== 'brief' && (
+          {hasWorkspace && (
             <button className="rounded-md border border-line px-3 py-1.5 text-sm text-mute hover:text-ink" onClick={() => api.openPath(run.worktree).catch(() => {})}>
               打开工作区
             </button>
@@ -71,7 +74,7 @@ function Idle({ run }: { run: RunView }) {
   return <div className="flex h-full items-center justify-center p-8 text-sm text-mute">{text}</div>;
 }
 
-function History({ run, stage, onClose }: { run: RunView; stage: StageId; onClose: () => void }) {
+function History({ run, stage, onClose }: { run: RunView; stage: string; onClose: () => void }) {
   const [data, setData] = useState<StageArtifacts | null>(null);
   useEffect(() => { setData(null); api.stageArtifacts(run.id, stage).then(setData); }, [run.id, stage]);
   // 当前卡片支持回退到这一步时，提供「从这里重跑」
@@ -80,11 +83,11 @@ function History({ run, stage, onClose }: { run: RunView; stage: StageId; onClos
   return (
     <div className="flex h-full flex-col">
       <div className="flex items-center gap-3 border-b border-line px-5 py-3">
-        <h2 className="font-semibold">0{STAGES.indexOf(stage) + 1} {STAGE_NAMES[stage]}<span className="ml-2 text-sm font-normal text-mute">历史产出</span></h2>
+        <h2 className="font-semibold">{stageLabel(run, stage)}<span className="ml-2 text-sm font-normal text-mute">历史产出</span></h2>
         <div className="ml-auto flex gap-2">
           {canBack && (
             <button className="rounded-md border border-warn/50 px-3 py-1.5 text-sm text-warn hover:bg-warn/10"
-              onClick={() => { if (confirm(`回到「${STAGE_NAMES[stage]}」重跑？这一步之后的产出会作废。`)) { api.answer(run.id, { key: back!.key, stage }); onClose(); } }}>
+              onClick={() => { if (confirm(`回到「${run.stages.find((s) => s.id === stage)?.name ?? stage}」重跑？这一步之后的产出会作废。`)) { api.answer(run.id, { key: back!.key, stage }); onClose(); } }}>
               从这一步重跑
             </button>
           )}

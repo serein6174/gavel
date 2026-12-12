@@ -6,12 +6,12 @@ params:
   request: { type: text, label: 需求 }
 
 roles:
-  planner_a: { default: claude }
-  planner_b: { default: codex }
-  planner_c: { default: claude }
-  judge:     { default: codex }
-  author:    { default: claude }
-  reviewer:  { default: codex }
+  planner_a: { default: claude, label: 规划 A }
+  planner_b: { default: codex, label: 规划 B }
+  planner_c: { default: claude, label: 规划 C }
+  judge:     { default: codex, label: 评审 }
+  author:    { default: claude, label: 主笔 }
+  reviewer:  { default: codex, label: 复核 }
 
 stages:
   - id: plan

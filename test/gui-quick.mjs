@@ -1,0 +1,42 @@
+// 在界面里选「小改动」模板，从新建一路点到完成（隐藏窗口，用假模型，不调真实模型）：
+// GAVEL_HOME=<空目录> GAVEL_FAKE_AGENTS=<假模型脚本> node test/gui-quick.mjs <截图目录> <测试仓库>
+// 假模型脚本可以直接用 node test/make-fixtures.ts 生成的 <数据目录>/done/fake.json（复核第一次不通过、第二次通过）。
+import { _electron as electron } from 'playwright-core';
+import { join } from 'node:path';
+
+const [out, repo] = process.argv.slice(2);
+const app = await electron.launch({ args: ['.'], cwd: new URL('..', import.meta.url).pathname, env: { ...process.env, GAVEL_HIDDEN: '1' } });
+const page = await app.firstWindow();
+page.setDefaultTimeout(20000);
+page.on('pageerror', (e) => console.log('page error:', e.message));
+const click = (t) => page.locator('button', { hasText: t }).first().click();
+const card = (title) => page.waitForSelector(`h2:has-text("${title}")`);
+try {
+  await page.click('text=＋ 新建运行');
+  await page.fill('input[placeholder^="/Users"]', repo);
+  await page.fill('textarea', '把问候语改成你好');
+  await page.selectOption('select[aria-label="流程"]', { label: '小改动' });
+  // 小改动只有主笔和复核两个角色
+  await page.waitForFunction(() => document.querySelectorAll('main .grid select').length === 2);
+  await page.screenshot({ path: join(out, 'q1-new.png') });
+  await click('开始');
+  await card('拍板：主笔产出');
+  await page.screenshot({ path: join(out, 'q2-exec.png') });
+  await click('交给复核');
+  // 假模型的复核第一次不通过：打回一轮，再接受
+  await card('拍板：复核结论');
+  await click('带问题打回主笔修复');
+  await click('提交');
+  await card('拍板：主笔产出');
+  await click('交给复核');
+  await card('拍板：复核结论');
+  await page.screenshot({ path: join(out, 'q3-verify.png') });
+  await page.locator('button', { hasText: /^接受$/ }).first().click();
+  await card('合并到仓库');
+  await click('先不合并');
+  await page.waitForSelector('header >> text=已完成');
+  await page.screenshot({ path: join(out, 'q4-done.png') });
+  console.log('quick OK');
+} finally {
+  await app.close();
+}
