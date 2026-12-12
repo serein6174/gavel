@@ -1,6 +1,6 @@
 // 管理所有运行：每个运行一个 GuiDesk，决策卡和对话输入挂起等待界面回答。
 import { readFile } from 'node:fs/promises';
-import { basename, join } from 'node:path';
+import { basename, isAbsolute, join, relative } from 'node:path';
 import type { Answer, CardStage, DecisionCard, Desk, NoticeLevel, ProgressEvent } from '../src/desk.ts';
 import { createRun, drive } from '../src/engine/driver.ts';
 import { currentStage, runTemplate, stageArtifacts, stageViews } from '../src/engine/status.ts';
@@ -215,8 +215,10 @@ export class RunManager {
 
   // 运行目录和各运行的工作区、仓库之内的文件才允许界面读写
   allowedPath(p: string, home: string): boolean {
-    if (p.startsWith(home + '/')) return true;
-    for (const l of this.runs.values()) if (p.startsWith(l.state.workspace.path + '/') || p.startsWith(l.state.workspace.repo + '/')) return true;
+    // 用相对路径判断是否在某个目录之内，不假定路径分隔符（Windows 是反斜杠）
+    const inside = (dir: string) => { const r = relative(dir, p); return !!r && !r.startsWith('..') && !isAbsolute(r); };
+    if (inside(home)) return true;
+    for (const l of this.runs.values()) if (inside(l.state.workspace.path) || inside(l.state.workspace.repo)) return true;
     return false;
   }
 

@@ -3,10 +3,11 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { createWriteStream } from 'node:fs';
 import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { callApi } from './api-agent.ts';
 import { callFake } from './fake-agent.ts';
 import { modelInfo } from './models.ts';
+import { argsMustBeSingleLine, isWin, killTree, spawnTool } from './platform.ts';
 
 // 两个命令行代理；设置里登记的接口模型也按名字传进来
 export type CliKind = 'claude' | 'codex';
@@ -45,7 +46,8 @@ const aborts = new Set<AbortController>();
 const killers = new Set<() => void>();
 export const onKillAll = (fn: () => void) => { killers.add(fn); };
 export function killAll() {
-  for (const p of running) p.kill('SIGTERM');
+  // Windows 上命令行工具外面常包着一层 cmd，只杀外层里面的还在跑，所以整棵树一起杀
+  for (const p of running) isWin ? killTree(p) : p.kill('SIGTERM');
   for (const a of aborts) a.abort();
   for (const k of killers) k();
 }
@@ -70,12 +72,12 @@ function short(s: unknown, n = 100): string {
 // 启动子进程，逐行回调 stdout，原始输出同时写日志
 function runLines(cmd: string, args: string[], cwd: string, stdin: string, logFile: string | undefined, onLine: (line: string) => void): Promise<{ code: number; stderr: string }> {
   return new Promise((resolve, reject) => {
-    const p = spawn(cmd, args, { cwd, stdio: ['pipe', 'pipe', 'pipe'] });
+    const p = spawnTool(cmd, args, { cwd, stdio: ['pipe', 'pipe', 'pipe'] });
     running.add(p);
     const log = logFile ? createWriteStream(logFile, { flags: 'a' }) : undefined;
     let buf = '';
     let stderr = '';
-    p.stdout.on('data', (d: Buffer) => {
+    p.stdout!.on('data', (d: Buffer) => {
       log?.write(d);
       buf += d.toString();
       let i;
@@ -85,7 +87,7 @@ function runLines(cmd: string, args: string[], cwd: string, stdin: string, logFi
         if (line) onLine(line);
       }
     });
-    p.stderr.on('data', (d: Buffer) => { stderr += d.toString(); });
+    p.stderr!.on('data', (d: Buffer) => { stderr += d.toString(); });
     p.on('error', reject);
     p.on('close', (code) => {
       running.delete(p);
@@ -93,24 +95,27 @@ function runLines(cmd: string, args: string[], cwd: string, stdin: string, logFi
       log?.end();
       resolve({ code: code ?? 1, stderr });
     });
-    p.stdin.end(stdin);
+    p.stdin!.end(stdin);
   });
 }
 
 async function callClaude(c: AgentCall): Promise<AgentResult> {
-  const rel = (x: unknown) => (typeof x === 'string' ? x.split(c.cwd + '/').join('') : x);
+  const rel = (x: unknown) => (typeof x === 'string' ? x.split(c.cwd + sep).join('') : x);
   const args = ['-p', '--output-format', 'stream-json', '--verbose'];
+  // Windows 上 claude 如果是 .cmd 包装，参数里不能带换行：系统提示词改成和正文一起从标准输入给
+  const inline = argsMustBeSingleLine(commands.claude);
+  const prompt = inline && c.system && !c.resume ? `${c.system}\n\n---\n\n${c.prompt}` : c.prompt;
   if (c.access === 'none') args.push('--tools', '');
   else if (c.access === 'read') args.push('--tools', 'Read,Grep,Glob');
   else args.push('--dangerously-skip-permissions');
-  if (c.system) args.push('--append-system-prompt', c.system);
+  if (c.system && !inline) args.push('--append-system-prompt', c.system);
   if (c.schema) args.push('--json-schema', JSON.stringify(c.schema));
   if (c.resume) args.push('--resume', c.resume);
   if (c.model) args.push('--model', c.model);
 
   let result: any;
   let sessionId: string | undefined;
-  const { code, stderr } = await runLines(commands.claude, args, c.cwd, c.prompt, c.logFile, (line) => {
+  const { code, stderr } = await runLines(commands.claude, args, c.cwd, prompt, c.logFile, (line) => {
     let ev: any;
     try { ev = JSON.parse(line); } catch { return; }
     if (ev.session_id) sessionId = ev.session_id;

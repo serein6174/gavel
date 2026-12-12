@@ -92,7 +92,7 @@ export function ApiModels() {
             {input('模型名', 'model', 'deepseek-chat', { mono: true, hint: '发给接口的模型名，照服务商文档填' })}
           </div>
           {input('接口地址', 'baseUrl', 'https://api.deepseek.com/v1', { mono: true, hint: '填到 /v1 这一层，后面会自动接上 /chat/completions' })}
-          {input('密钥', 'key', draft.isNew ? 'sk-…' : '留空就不改', { password: true, hint: '用系统钥匙串加密后保存，不会以明文写进任何文件，也不会再显示出来' })}
+          {input('密钥', 'key', draft.isNew ? 'sk-…' : '留空就不改', { password: true, hint: '用系统自带的加密保存（macOS 是钥匙串，Windows 是账户凭据保护），不会以明文写进任何文件，也不会再显示出来' })}
           <button className="text-xs text-mute hover:text-ink" onClick={() => setMore(!more)}>{more ? '收起' : '更多选项（价格、厂商、改用环境变量）'}</button>
           {more && (
             <div className="grid grid-cols-2 gap-3">

@@ -1,6 +1,7 @@
 // 终端拍板台：M0 阶段的全部交互都在这里，M1 换成桌面界面。
 import { createInterface, type Interface } from 'node:readline/promises';
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 
 // 自己维护行队列：管道输入时 readline 会在没有提问时吐行，用 question() 会丢
 let rl: Interface | undefined;
@@ -75,11 +76,13 @@ function runInteractive(cmd: string, args: string[]) {
 }
 
 export function editFile(path: string) {
-  const ed = process.env.VISUAL ?? process.env.EDITOR ?? 'vim';
+  const ed = process.env.VISUAL ?? process.env.EDITOR ?? (process.platform === 'win32' ? 'notepad' : 'vim');
   const [cmd, ...rest] = ed.split(' ');
   runInteractive(cmd, [...rest, path]);
 }
 
 export function page(path: string) {
+  // Windows 没有 less：直接打印出来
+  if (process.platform === 'win32') { console.log(readFileSync(path, 'utf8')); return; }
   runInteractive('less', ['-R', path]);
 }

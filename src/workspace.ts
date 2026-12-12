@@ -1,18 +1,16 @@
 // 工作区：积木干活的那个可写、可回退的目录。引擎只认这个接口，不直接碰 git。
-import { spawn, type ChildProcess } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { copyFile, cp, mkdir, readFile, stat } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { onKillAll } from './agents.ts';
 import * as g from './git.ts';
+import { killTree, spawnShell } from './platform.ts';
 import { HOME } from './store.ts';
 
 // 正在跑的命令。按进程组杀，连同它们起的子进程
 const commands = new Set<ChildProcess>();
-function killGroup(child: ChildProcess) {
-  try { process.kill(-child.pid!, 'SIGKILL'); } catch { child.kill('SIGKILL'); }
-}
-onKillAll(() => { for (const c of commands) killGroup(c); });
+onKillAll(() => { for (const c of commands) killTree(c); });
 
 export interface WorkspaceRef {
   // git：仓库的一个工作区，交付是合并分支。folder：文件夹的一份副本，交付是把改动拷回去
@@ -83,13 +81,13 @@ class GitWorkspace implements Workspace {
   exec(command: string, timeoutMs: number): Promise<{ code: number; output: string }> {
     return new Promise((resolve) => {
       // 单独一个进程组：超时或退出应用时连它起的子进程一起杀掉，不然 npm test 之类挂住了杀不干净
-      const child = spawn('sh', ['-c', command], { cwd: this.ref.path, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+      const child = spawnShell(command, { cwd: this.ref.path, stdio: ['ignore', 'pipe', 'pipe'] });
       commands.add(child);
       let output = '';
       // 输出太长只留末尾，够看失败原因就行
       const add = (d: Buffer) => { output = (output + d.toString()).slice(-200_000); };
-      child.stdout.on('data', add);
-      child.stderr.on('data', add);
+      child.stdout!.on('data', add);
+      child.stderr!.on('data', add);
       let done = false;
       const finish = (r: { code: number; output: string }) => {
         if (done) return;
@@ -100,7 +98,7 @@ class GitWorkspace implements Workspace {
       };
       // 到时间就杀并立刻返回，不等输出管道关闭（孙进程可能还握着）
       const timer = setTimeout(() => {
-        killGroup(child);
+        killTree(child);
         finish({ code: 124, output: `${output}\n（超过 ${Math.round(timeoutMs / 1000)} 秒，已终止）` });
       }, timeoutMs);
       child.on('error', (e) => finish({ code: 127, output: `${output}\n${e.message}` }));

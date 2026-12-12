@@ -1,2 +1,3 @@
-#!/bin/sh
-exec node "$(dirname "$(realpath "$0")")/../src/cli.ts" "$@"
+#!/usr/bin/env node
+// 命令行入口。用 node 而不是 sh 起，这样 Windows 上 npm 生成的包装也能用。
+await import('../src/cli.ts');

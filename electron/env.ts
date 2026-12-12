@@ -7,6 +7,8 @@ import type { EnvCheck } from '../src/view.ts';
 const exec = promisify(execFile);
 
 export async function loadLoginEnv() {
+  // Windows 上从开始菜单启动的应用本来就带着完整的环境变量
+  if (process.platform === 'win32') return;
   try {
     const sh = process.env.SHELL || '/bin/zsh';
     const { stdout } = await exec(sh, ['-ilc', 'env -0'], { timeout: 8000, maxBuffer: 4 * 1024 * 1024 });

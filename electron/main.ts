@@ -151,7 +151,9 @@ ipcMain.handle('apiModels:save', async (_e, input: Omit<ApiModelView, 'key'>, ke
   const old = list.find((x) => x.name === input.name);
   const m = cleanApiModel({ ...input, keyEnc: old?.keyEnc });
   if (key?.trim()) {
-    if (!safeStorage.isEncryptionAvailable()) throw new Error('这台机器上没法安全地保存密钥。请改用环境变量：在「环境变量名」里填变量名，并在系统里设好它');
+    // Linux 上没有密钥环时会退化成等同明文的存法，那不如不存
+    const weak = process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text';
+    if (!safeStorage.isEncryptionAvailable() || weak) throw new Error('这台机器上没法安全地保存密钥。请改用环境变量：在「环境变量名」里填变量名，并在系统里设好它');
     m.keyEnc = safeStorage.encryptString(key.trim()).toString('base64');
   }
   await saveSettings({ ...s, apiModels: old ? list.map((x) => (x.name === m.name ? m : x)) : [...list, m] });

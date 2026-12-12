@@ -41,7 +41,7 @@ function failure(check: { command: string; exitCode: number; tail: string }): st
 }
 
 // 这些退出码说明命令本身没跑起来（超时、没权限、找不到），不是改动的问题，交给模型去修只会白花钱
-const BROKEN: Record<number, string> = { 124: '超时', 126: '没有执行权限', 127: '找不到命令' };
+const BROKEN: Record<number, string> = { 124: '超时', 126: '没有执行权限', 127: '找不到命令', 9009: '找不到命令' };
 
 export const run: KindHandler = {
   subtitle: (ctx, stage) => `执行命令：${commandOf(ctx, stage)}`,
