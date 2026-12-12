@@ -11,9 +11,10 @@ page.on('console', (m) => m.type() === 'error' && console.log('console error:', 
 await page.waitForSelector('aside button:has-text("demo")');
 await page.locator('aside button', { hasText: 'demo' }).first().click();
 // 流水线上的阶段名来自模板：默认五步加上最后的合并
-const header = await page.locator('main').innerText();
-for (const name of ['01 创意', '02 规划', '03 评审', '04 主笔', '05 复核', '06 合并']) {
-  if (!header.replace(/\s+/g, ' ').includes(name)) throw new Error(`流水线上没有「${name}」`);
+await page.waitForSelector('div[title="查看这一步的产出"]');
+const header = (await page.locator('main').innerText()).replace(/\s+/g, '');
+for (const name of ['01创意', '02规划', '03评审', '04主笔', '05复核', '06合并']) {
+  if (!header.includes(name)) throw new Error(`流水线上没有「${name}」：${header.slice(0, 200)}`);
 }
 const stages = ['创意', '规划', '评审', '主笔', '复核'];
 for (const [i, st] of stages.entries()) {
