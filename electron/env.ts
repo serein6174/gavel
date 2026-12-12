@@ -1,7 +1,7 @@
 // 从 Finder 启动的应用拿不到终端里的环境变量：读一次登录 shell 的环境补上。
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { commands, callAgent, type AgentKind } from '../src/agents.ts';
+import { commands, callAgent, type CliKind } from '../src/agents.ts';
 import type { EnvCheck } from '../src/view.ts';
 
 const exec = promisify(execFile);
@@ -24,7 +24,7 @@ export async function loadLoginEnv() {
 }
 
 export async function checkEnv(ping: boolean): Promise<EnvCheck[]> {
-  const one = async (agent: AgentKind): Promise<EnvCheck> => {
+  const one = async (agent: CliKind): Promise<EnvCheck> => {
     const r: EnvCheck = { agent, path: commands[agent] };
     try {
       const { stdout } = await exec(commands[agent], ['--version'], { timeout: 15000 });

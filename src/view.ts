@@ -1,5 +1,5 @@
 // 主进程推给界面的运行视图，以及双方共用的 IPC 类型。界面只引用类型。
-import type { AgentKind } from './agents.ts';
+import type { CliKind } from './agents.ts';
 import type { Answer, Artifact, CardStage, DecisionCard, NoticeLevel, ProgressEvent } from './desk.ts';
 import type { StageView } from './engine/status.ts';
 import type { Settings } from './settings.ts';
@@ -52,7 +52,7 @@ export interface TemplateView {
 }
 
 export interface EnvCheck {
-  agent: AgentKind;
+  agent: CliKind;
   path: string;
   version?: string;
   ping?: string;

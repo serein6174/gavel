@@ -4,9 +4,13 @@ import { createWriteStream } from 'node:fs';
 import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { callApi } from './api-agent.ts';
 import { callFake } from './fake-agent.ts';
+import { modelInfo } from './models.ts';
 
-export type AgentKind = 'claude' | 'codex';
+// 两个命令行代理；设置里登记的接口模型也按名字传进来
+export type CliKind = 'claude' | 'codex';
+export type AgentKind = CliKind | (string & {});
 // none：不给工具；read：只读仓库；write：可读写、可执行命令（只在独立工作区里用）
 export type Access = 'none' | 'read' | 'write';
 
@@ -33,16 +37,25 @@ export interface AgentResult {
 }
 
 // 命令路径可在设置里改（从 Finder 启动的应用找不到 PATH 里的命令）
-export const commands: Record<AgentKind, string> = { claude: 'claude', codex: 'codex' };
+export const commands: Record<CliKind, string> = { claude: 'claude', codex: 'codex' };
 
 const running = new Set<ChildProcess>();
+const aborts = new Set<AbortController>();
 export function killAll() {
   for (const p of running) p.kill('SIGTERM');
+  for (const a of aborts) a.abort();
 }
 
-export function callAgent(c: AgentCall): Promise<AgentResult> {
+export async function callAgent(c: AgentCall): Promise<AgentResult> {
   if (process.env.GAVEL_FAKE_AGENTS) return callFake(c);
-  return c.agent === 'claude' ? callClaude(c) : callCodex(c);
+  if (c.agent === 'claude') return callClaude(c);
+  if (c.agent === 'codex') return callCodex(c);
+  const m = modelInfo(c.agent);
+  if (!m?.api) throw new Error(`不认识的模型 ${c.agent}。走接口的模型要先在设置文件的 apiModels 里登记`);
+  if (c.access !== 'none') throw new Error(`模型 ${c.agent} 走的是接口，不能读写仓库，只能用在不碰仓库的步骤上`);
+  const abort = new AbortController();
+  aborts.add(abort);
+  return callApi(c, m.api, abort.signal).finally(() => aborts.delete(abort));
 }
 
 function short(s: unknown, n = 100): string {

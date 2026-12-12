@@ -1,11 +1,11 @@
 // 模板校验：结构、引用、类型匹配、角色约束。所有问题一次报全，不在第一个错误处停下。
+import { modelInfo, modelNames } from '../models.ts';
 import type { Pack } from '../packs/types.ts';
 import { KINDS, isLoop, type Kind, type LoopSpec, type NodeSpec, type StageSpec, type Template } from './types.ts';
 
 export type At = (string | number)[];
 export interface RawIssue { at: At; message: string }
 
-export const VENDOR: Record<string, string> = { claude: 'anthropic', codex: 'openai' };
 
 const TOP_KEYS = ['gavel', 'name', 'description', 'params', 'roles', 'constraints', 'stages'];
 const STAGE_KEYS = ['id', 'name', 'kind', 'role', 'roles', 'access', 'inputs', 'candidates', 'system', 'prompt', 'finalize', 'fix', 'output', 'mode', 'anonymize', 'action', 'requires', 'gate'];
@@ -305,10 +305,20 @@ export function checkBindings(t: Template, roles: Record<string, string>): { err
   const warnings: string[] = [];
   for (const [k, v] of Object.entries(roles)) {
     if (!(k in t.roles)) errors.push(`模板里没有角色 ${k}`);
-    else if (!(v in VENDOR)) errors.push(`角色 ${k} 绑定了未知的模型 ${v}（可用：${Object.keys(VENDOR).join('、')}）`);
+    else if (!modelInfo(v)) errors.push(`角色 ${k} 绑定了未知的模型 ${v}（可用：${modelNames().join('、')}）`);
+  }
+  // 走接口的模型没有工具：要动手改、要看改动的步骤不能用；只读的步骤能用，但它读不了仓库
+  for (const s of order(t)) {
+    for (const r of [s.role, ...(s.roles ?? [])]) {
+      const m = r ? modelInfo(roles[r]) : undefined;
+      if (!r || !m || m.tools) continue;
+      const who = t.roles[r]?.label ?? r;
+      if (s.kind === 'execute' || s.kind === 'verify') errors.push(`「${s.name}」要在工作区里干活，${who} 选的 ${m.name} 走的是接口、做不了，请换成命令行代理（claude、codex）`);
+      else if (s.access !== 'none') warnings.push(`${who} 选的 ${m.name} 走的是接口，读不了仓库，在「${s.name}」里只能根据给它的内容判断`);
+    }
   }
   for (const c of t.constraints) {
-    const values = c.differ.map((r) => (c.by === 'vendor' ? VENDOR[roles[r]] : roles[r]));
+    const values = c.differ.map((r) => (c.by === 'vendor' ? (modelInfo(roles[r])?.vendor ?? roles[r]) : roles[r]));
     if (new Set(values).size === values.length) continue;
     const msg = c.message ?? `角色 ${c.differ.join('、')} 应该使用不同的${c.by === 'vendor' ? '厂商' : '模型'}`;
     (c.level === 'require' ? errors : warnings).push(msg);
