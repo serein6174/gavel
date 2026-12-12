@@ -60,7 +60,7 @@ ipcMain.handle('templates:list', async (): Promise<TemplateView[]> => {
   const settings = await loadSettings();
   return (await listTemplates(codePack)).map((t) => {
     const mine = rolesFor(settings, t.id);
-    return { id: t.id, name: t.name, description: t.description, builtin: t.builtin, error: t.error, domainLabel: t.domainLabel, workspace: t.workspace, params: t.params, budgetUsd: t.budgetUsd, roles: t.roles.map((r) => ({ ...r, default: mine[r.name] ?? r.default })) };
+    return { id: t.id, name: t.name, description: t.description, builtin: t.builtin, error: t.error, domainLabel: t.domainLabel, workspace: t.workspace, outline: t.outline, params: t.params, budgetUsd: t.budgetUsd, roles: t.roles.map((r) => ({ ...r, default: mine[r.name] ?? r.default })) };
   });
 });
 ipcMain.handle('templates:read', (_e, id: string) => readTemplateText(id));
@@ -75,6 +75,7 @@ ipcMain.handle('templates:check', async (_e, templateId: string, roles: Record<s
   return checkBindings(t, resolveRoles(t, roles));
 });
 ipcMain.handle('runs:resume', (_e, id: string) => manager.resume(id));
+ipcMain.handle('runs:btw', (_e, id: string, question: string) => manager.btw(id, question));
 ipcMain.handle('runs:answer', (_e, id: string, a: Answer) => manager.answer(id, a));
 ipcMain.handle('runs:artifacts', (_e, id: string, stage: string) => manager.stageArtifacts(id, stage));
 ipcMain.handle('runs:chat', (_e, id: string, text: string | null) => manager.chat(id, text));

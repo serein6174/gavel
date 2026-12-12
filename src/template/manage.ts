@@ -6,32 +6,14 @@ import { join } from 'node:path';
 import type { Pack } from '../packs/types.ts';
 import { BUILTIN_TEMPLATES, USER_TEMPLATES } from '../paths.ts';
 import { loadTemplate, templateDir } from './load.ts';
-import { TemplateError, isLoop, type Issue, type NodeSpec, type Template } from './types.ts';
+import { outlineOf, type OutlineNode } from './outline.ts';
+import { TemplateError, type Issue } from './types.ts';
 
-// 给界面画流程图用的结构：步骤，或者包着几个步骤的循环
-export type OutlineNode =
-  | { type: 'stage'; id: string; name: string; kind: string; gate: string; models: number; human: boolean; roles: string[]; note?: string }
-  | { type: 'loop'; id: string; name: string; max: number; backTo: string; children: OutlineNode[] };
+export { outlineOf, type OutlineNode } from './outline.ts';
 
 export type CheckResult =
   | { ok: true; name: string; description?: string; outline: OutlineNode[] }
   | { ok: false; issues: Issue[] };
-
-export function outlineOf(t: Template): OutlineNode[] {
-  const roleLabel = (r: string) => t.roles[r]?.label ?? r;
-  const walk = (nodes: NodeSpec[]): OutlineNode[] => nodes.map((n) => {
-    if (isLoop(n)) return { type: 'loop', id: n.loop, name: n.name, max: n.max, backTo: n.feedback.to, children: walk(n.stages) };
-    const roles = [n.role, ...(n.roles ?? [])].filter((r): r is string => !!r);
-    return {
-      type: 'stage', id: n.id, name: n.name, kind: n.kind, gate: n.gate,
-      models: n.kind === 'run' || n.kind === 'deliver' ? 0 : roles.length,
-      human: n.kind === 'chat' || n.kind === 'deliver',
-      roles: roles.map(roleLabel),
-      note: n.kind === 'run' ? n.command : n.kind === 'parallel' && n.blind !== false ? '对你匿名' : undefined,
-    };
-  });
-  return walk(t.stages);
-}
 
 const ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 function checkId(id: string) {

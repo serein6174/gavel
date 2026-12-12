@@ -4,6 +4,7 @@ import type { Answer, Artifact, CardStage, DecisionCard, NoticeLevel, ProgressEv
 import type { StageView } from './engine/status.ts';
 import type { Settings } from './settings.ts';
 import type { CheckResult } from './template/manage.ts';
+import type { OutlineNode } from './template/outline.ts';
 import type { Todo } from './todos.ts';
 
 export type { StageView } from './engine/status.ts';
@@ -23,6 +24,10 @@ export interface RunView {
   stage: CardStage;
   // 按执行顺序排好的全部积木
   stages: StageView[];
+  // 流程的结构（哪些步骤被循环包着），画流程图用
+  outline: OutlineNode[];
+  // 等模型干活的时候顺便问的话和回答
+  btw: BtwMsg[];
   templateName: string;
   status: RunStatus;
   card?: DecisionCard;
@@ -43,6 +48,9 @@ export interface RunView {
   merged: boolean;
 }
 
+// 顺便问一句：不打断正在干活的模型，另起一个只读的会话来答
+export interface BtwMsg { q: string; a?: string; error?: string; model: string }
+
 export interface StageArtifacts { artifacts: Artifact[]; layout?: 'compare' }
 
 // 新建运行时可选的流程模板
@@ -59,12 +67,15 @@ export interface TemplateView {
   params: { name: string; label: string; default?: string }[];
   // 模板里写的花费上限（美元）
   budgetUsd?: number;
+  // 流程的结构，画流程图用
+  outline: OutlineNode[];
   builtin: boolean;
   // 模板写错了时的原因，这种模板不能用
   error?: string;
 }
 
-export type { CheckResult, OutlineNode } from './template/manage.ts';
+export type { CheckResult } from './template/manage.ts';
+export type { OutlineNode } from './template/outline.ts';
 
 // 待办和它的进展。进展不单独记，看它对应的那次运行
 export interface TodoView extends Todo {
@@ -117,6 +128,8 @@ export interface GavelApi {
   removeApiModel(name: string): Promise<void>;
   testApiModel(name: string): Promise<string>;
   resume(id: string): Promise<void>;
+  // 顺便问一句。回答会出现在这次运行的 btw 里
+  btw(id: string, question: string): Promise<void>;
   listTodos(): Promise<TodoView[]>;
   addTodo(t: { text: string; repo: string; templateId?: string }): Promise<void>;
   removeTodo(id: string): Promise<void>;

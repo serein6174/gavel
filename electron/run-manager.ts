@@ -8,7 +8,9 @@ import { listRuns, loadRun, type RunV2 } from '../src/state.ts';
 import { runDir } from '../src/store.ts';
 import type { Template } from '../src/template/types.ts';
 import { order } from '../src/template/validate.ts';
-import type { ChatMsg, Notice, RunStatus, RunView, StageArtifacts } from '../src/view.ts';
+import { outlineOf } from '../src/template/outline.ts';
+import type { BtwMsg, ChatMsg, Notice, RunStatus, RunView, StageArtifacts } from '../src/view.ts';
+import { callAgent } from '../src/agents.ts';
 
 const MAX_LOG = 400;
 const MAX_NOTICES = 50;
@@ -23,6 +25,8 @@ interface Live {
   answer?: (a: Answer) => void;
   chatReply?: (t: string | null) => void;
   chat: ChatMsg[];
+  btw: BtwMsg[];
+  btwSession?: string;
   log: ProgressEvent[];
   notices: Notice[];
   error?: string;
@@ -54,7 +58,7 @@ export class RunManager {
       if ('error' in s) { this.broken.set(s.id, s.error); continue; }
       let t: Template;
       try { t = await runTemplate(s); } catch (e: any) { this.broken.set(s.id, e?.message ?? String(e)); continue; }
-      this.runs.set(s.id, { state: s, t, status: s.done ? 'done' : 'paused', active: false, chat: await this.loadChat(s, t), log: [], notices: [] });
+      this.runs.set(s.id, { state: s, t, status: s.done ? 'done' : 'paused', active: false, chat: await this.loadChat(s, t), btw: [], log: [], notices: [] });
     }
   }
 
@@ -69,7 +73,7 @@ export class RunManager {
     const err = this.broken.get(id);
     if (err !== undefined) {
       return {
-        id, repo: '', repoName: '无法读取', request: err.split('\n')[0], stage: 'done', stages: [], templateName: '', status: 'error',
+        id, repo: '', repoName: '无法读取', request: err.split('\n')[0], stage: 'done', stages: [], outline: [], btw: [], templateName: '', status: 'error',
         chat: [], log: [], notices: [], error: err, costUsd: 0, roles: {}, workspaceKind: 'git', branch: '', worktree: '', baseSha: '', merged: false,
       };
     }
@@ -78,7 +82,7 @@ export class RunManager {
     const w = s.workspace;
     return {
       id: s.id, repo: w.repo, repoName: basename(w.repo), request: s.params.request ?? '',
-      stage: currentStage(s, l.t)?.id ?? 'done', stages: stageViews(s, l.t), templateName: l.t.name, status: l.status,
+      stage: currentStage(s, l.t)?.id ?? 'done', stages: stageViews(s, l.t), outline: outlineOf(l.t), btw: l.btw, templateName: l.t.name, status: l.status,
       card: l.card, chat: l.chat, log: l.log, notices: l.notices, error: l.error, costUsd: s.costUsd, budgetUsd: s.budgetUsd,
       roles: s.roles, workspaceKind: w.kind, branch: w.branch, worktree: w.path, baseSha: w.baseSha,
       merged: s.decisions.some((d) => d.action === 'merged'),
@@ -105,7 +109,7 @@ export class RunManager {
     const s = await createRun(repo, request, templateId, roles, opts);
     const t = await runTemplate(s);
     const chat: ChatMsg[] = order(t)[0]?.kind === 'chat' ? [{ who: 'me', text: request }] : [];
-    this.runs.set(s.id, { state: s, t, status: 'paused', active: false, chat, log: [], notices: [] });
+    this.runs.set(s.id, { state: s, t, status: 'paused', active: false, chat, btw: [], log: [], notices: [] });
     this.start(s.id);
     return s.id;
   }
@@ -117,6 +121,54 @@ export class RunManager {
     // 命令行可能改过进度，从磁盘重新读
     l.state = await loadRun(id);
     this.start(id);
+  }
+
+  // 顺便问一句：另起一个只读的会话来答，不碰正在干活的那个模型，也不改这次运行的任何产出
+  async btw(id: string, question: string): Promise<void> {
+    const l = this.runs.get(id);
+    if (!l) throw new Error(`找不到运行 ${id}`);
+    if (!question.trim()) return;
+    const { state: s, t } = l;
+    // 用流程里第一个角色的模型来答
+    const model = s.roles[Object.keys(t.roles)[0]] ?? 'claude';
+    const msg: BtwMsg = { q: question.trim(), model };
+    l.btw.push(msg);
+    this.push(id, true);
+    try {
+      let system: string | undefined;
+      if (!l.btwSession) {
+        // 把这次运行到目前为止定下来的东西给它看
+        const parts: string[] = [];
+        let size = 0;
+        for (const st of order(t)) {
+          for (const a of stageArtifacts(s, t, st.id).artifacts) {
+            if (a.kind !== 'markdown' || size > 40_000) continue;
+            const text = (await readFile(a.path, 'utf8').catch(() => '')).slice(0, 6000);
+            if (!text.trim()) continue;
+            size += text.length;
+            parts.push(`## ${st.name}：${a.label}\n${text}`);
+          }
+        }
+        const at = currentStage(s, t);
+        system = `用户正在等一个多步骤的流程跑完，趁这个空档顺便问你一句。你和正在干活的模型不是同一个会话。
+- 只回答问题。不要修改任何文件，不要替用户做流程里的决定。
+- 回答简短直接；需要了解现状时可以读当前目录里的文件。
+
+这次运行用的流程是「${t.name}」，需求是：
+${s.params.request ?? ''}
+
+现在进行到：${at ? at.name : '已经全部走完'}。到目前为止的产出：
+
+${parts.join('\n\n') || '（还没有产出）'}`;
+      }
+      const r = await callAgent({ agent: model, cwd: s.workspace.repo, access: 'read', system, prompt: msg.q, resume: l.btwSession });
+      l.btwSession = r.sessionId;
+      msg.a = r.text.trim() || '（没有回答）';
+      s.costUsd += r.costUsd ?? 0;
+    } catch (e: any) {
+      msg.error = e?.message ?? String(e);
+    }
+    this.push(id, true);
   }
 
   private start(id: string) {

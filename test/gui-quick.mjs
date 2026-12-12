@@ -22,6 +22,12 @@ try {
   await click('开始');
   await card('拍板：主笔产出');
   await page.screenshot({ path: join(out, 'q2-exec.png') });
+  // 顺便问一句：回答来自另一个只读的会话
+  await click('顺便问一句');
+  await page.fill('input[aria-label="顺便问一句"]', '现在在做什么？');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('text=主笔正在按需求改代码');
+  await page.screenshot({ path: join(out, 'q2-btw.png') });
   await click('交给复核');
   // 假模型的复核第一次不通过：打回一轮，再接受
   await card('拍板：复核结论');

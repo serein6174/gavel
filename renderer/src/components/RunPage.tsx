@@ -4,7 +4,8 @@ import { api, stageLabel, STATUS_TEXT } from '../api.ts';
 import { Artifacts, CardPanel } from './CardPanel.tsx';
 import { ChatPanel } from './ChatPanel.tsx';
 import { LogPanel } from './LogPanel.tsx';
-import { Pipeline } from './Pipeline.tsx';
+import { Btw } from './Btw.tsx';
+import { Flow } from './Flow.tsx';
 
 const STATUS_COLOR: Record<string, string> = {
   running: 'text-accent', waiting: 'text-accent', chat: 'text-accent', paused: 'text-mute', error: 'text-bad', done: 'text-accent-dim',
@@ -18,6 +19,7 @@ export function RunPage({ run }: { run: RunView }) {
   // 主笔动过手之后才有工作区可看
   const hasWorkspace = run.stages.some((s) => s.kind === 'execute' && s.status !== 'pending');
   const [viewing, setViewing] = useState<string | null>(null);
+  const [side, setSide] = useState<'log' | 'btw'>('log');
   // 点当前阶段等于回到当前
   const onView = (st: string) => setViewing(st === run.stage ? null : st);
 
@@ -46,7 +48,12 @@ export function RunPage({ run }: { run: RunView }) {
           )}
         </div>
       </header>
-      <Pipeline run={run} viewing={viewing ?? undefined} onView={onView} />
+      {/* 运行的流程图：同一张图上看结构和进度。老版本的主进程还没有给结构时先不画 */}
+      {run.outline?.length > 0 && (
+        <div className="border-b border-line px-5 pb-3">
+          <Flow outline={run.outline} live={{ stages: run.stages, current: run.stage, status: run.status, roles: run.roles, viewing: viewing ?? undefined, onView }} />
+        </div>
+      )}
       {run.error && (
         <div className="mx-6 mt-3 rounded-md border border-bad/40 bg-bad/10 px-4 py-2 text-sm text-bad">
           <span className="font-medium">出错：</span>{run.error}
@@ -57,8 +64,15 @@ export function RunPage({ run }: { run: RunView }) {
           {viewing ? <History run={run} stage={viewing} onClose={() => setViewing(null)} />
             : run.card ? <CardPanel run={run} card={run.card} /> : showChat ? <ChatPanel run={run} /> : <Idle run={run} />}
         </section>
-        <aside className="hidden w-80 shrink-0 overflow-hidden rounded-lg border border-line bg-panel lg:block">
-          <LogPanel run={run} />
+        <aside className="hidden w-80 shrink-0 flex-col overflow-hidden rounded-lg border border-line bg-panel lg:flex">
+          <div className="flex shrink-0 border-b border-line text-xs">
+            {(['log', 'btw'] as const).map((k) => (
+              <button key={k} className={`px-4 py-2.5 ${side === k ? 'text-ink' : 'text-mute hover:text-ink'}`} onClick={() => setSide(k)}>
+                {k === 'log' ? '实时进度' : `顺便问一句${run.btw?.length ? `（${run.btw.length}）` : ''}`}
+              </button>
+            ))}
+          </div>
+          <div className="min-h-0 flex-1">{side === 'log' ? <LogPanel run={run} /> : <Btw run={run} />}</div>
         </aside>
       </div>
     </div>
@@ -67,13 +81,22 @@ export function RunPage({ run }: { run: RunView }) {
 
 function Idle({ run }: { run: RunView }) {
   const text =
-    run.status === 'running' ? '模型正在干活，右侧是实时进度。轮到你时这里会出现决策卡。'
+    run.status === 'running' ? '模型正在干活，轮到你时这里会出现决策卡。'
     : run.status === 'paused' ? '这个运行已暂停，点右上角「继续」从当前阶段接着跑。'
     : run.status === 'done' ? (run.workspaceKind === 'folder'
       ? (run.merged ? '已完成，成稿已经放回文件夹。' : '已完成。成稿在工作副本里，点右上角「打开工作区」能看到。')
       : (run.merged ? '已完成并合并。' : `已完成。改动在分支 ${run.branch}。`))
     : '';
-  return <div className="flex h-full items-center justify-center p-8 text-sm text-mute">{text}</div>;
+  // 等的时候不用干坐着：可以顺便问一句，不打断正在干活的模型
+  return (
+    <div className="flex h-full flex-col">
+      <div className={`shrink-0 border-b border-line px-5 py-3 text-sm ${run.status === 'running' ? 'text-accent' : 'text-mute'}`}>
+        {run.status === 'running' && <span className="pulse mr-2 inline-block h-2 w-2 rounded-full bg-accent align-middle" />}
+        {text}
+      </div>
+      <div className="min-h-0 flex-1"><Btw run={run} roomy /></div>
+    </div>
+  );
 }
 
 function History({ run, stage, onClose }: { run: RunView; stage: string; onClose: () => void }) {

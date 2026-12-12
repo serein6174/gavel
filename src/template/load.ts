@@ -7,6 +7,7 @@ import { LineCounter, isNode, parseDocument } from 'yaml';
 import { packs } from '../packs/index.ts';
 import type { Pack } from '../packs/types.ts';
 import { BUILTIN_TEMPLATES, USER_TEMPLATES } from '../paths.ts';
+import { outlineOf, type OutlineNode } from './outline.ts';
 import { TemplateError, isLoop, type Issue, type StageSpec, type Template } from './types.ts';
 import { order, validate, type At } from './validate.ts';
 
@@ -112,6 +113,8 @@ export interface TemplateInfo {
   roles: { name: string; label: string; default: string }[];
   params: { name: string; label: string; default?: string }[];
   budgetUsd?: number;
+  // 流程的结构，画流程图用
+  outline: OutlineNode[];
   builtin: boolean;
   dir: string;
   // 模板有问题时这里是原因，其余字段尽量给出
@@ -137,10 +140,10 @@ export async function listTemplates(pack: Pack): Promise<TemplateInfo[]> {
         const t = await loadTemplate(dir, pack);
         out.set(id, { id, name: t.name, description: t.description, domainLabel: t.pack.label, workspace: t.pack.workspace, roles: Object.entries(t.roles).map(([name, r]) => ({ name, label: r.label ?? name, default: r.default })),
           params: Object.entries(t.params).filter(([k]) => k !== 'request').map(([name, p]) => ({ name, label: p.label ?? name, default: p.default })),
-          budgetUsd: t.limits?.budget_usd, builtin, dir,
+          budgetUsd: t.limits?.budget_usd, outline: outlineOf(t as Template), builtin, dir,
         });
       } catch (e: any) {
-        out.set(id, { id, name: id, domainLabel: '', workspace: 'git', roles: [], params: [], builtin, dir, error: e?.message ?? String(e) });
+        out.set(id, { id, name: id, domainLabel: '', workspace: 'git', roles: [], params: [], outline: [], builtin, dir, error: e?.message ?? String(e) });
       }
     }
   }

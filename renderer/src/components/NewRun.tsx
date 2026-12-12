@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { TemplateView } from '../../../src/view.ts';
 import { api } from '../api.ts';
+import { Flow } from './Flow.tsx';
 
 const clean = (e: any) => String(e?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 
@@ -54,7 +55,7 @@ export function NewRun({ onCreated }: { onCreated: (id: string) => void }) {
   const blocked = !!template?.error || check.errors.length > 0 || budgetBad;
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto max-w-2xl space-y-6 p-8">
+      <div className="mx-auto max-w-3xl space-y-6 p-8">
         <h1 className="text-xl font-semibold">新建运行</h1>
         <div>
           <label className="mb-1.5 block text-sm text-mute">{template?.workspace === 'folder' ? '文件夹（参考材料放在里面，写好的文档也放回这里）' : '仓库'}</label>
@@ -75,6 +76,7 @@ export function NewRun({ onCreated }: { onCreated: (id: string) => void }) {
             {templates.map((t) => <option key={t.id} value={t.id}>{t.name}{t.builtin ? '' : '（自己的）'}{t.error ? '（有问题，不能用）' : ''}</option>)}
           </select>
           {template?.description && <p className="mt-1.5 text-xs text-mute">{template.description}</p>}
+          {template && !template.error && template.outline?.length > 0 && <Flow outline={template.outline} className="mt-3 rounded-lg border border-line bg-bg p-2" />}
           {template?.error && <pre className="mt-2 whitespace-pre-wrap rounded-md border border-bad/40 bg-bad/10 p-3 text-xs text-bad">{template.error}</pre>}
         </div>
         {template && !template.error && (

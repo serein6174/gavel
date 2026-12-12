@@ -4,7 +4,7 @@ import CodeMirror from '@uiw/react-codemirror';
 import { EditorView } from '@codemirror/view';
 import type { CheckResult, TemplateView } from '../../../src/view.ts';
 import { api } from '../api.ts';
-import { Lanes } from './Lanes.tsx';
+import { Flow } from './Flow.tsx';
 
 const theme = EditorView.theme({
   '&': { backgroundColor: 'var(--color-bg)', color: 'var(--color-ink)', height: '100%', fontSize: '12.5px' },
@@ -109,7 +109,7 @@ export function TemplatesPage() {
         </div>
 
         <div className="shrink-0 border-b border-line">
-          {outline ? <Lanes outline={outline.outline} /> : <div className="p-4 text-sm text-mute">{issues.length ? '模板有问题，改对之后这里会画出流程。' : '加载中…'}</div>}
+          {outline ? <Flow outline={outline.outline} className="p-4" /> : <div className="p-4 text-sm text-mute">{issues.length ? '模板有问题，改对之后这里会画出流程。' : '加载中…'}</div>}
         </div>
 
         {issues.length > 0 && (

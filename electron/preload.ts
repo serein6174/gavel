@@ -17,6 +17,7 @@ const api: GavelApi = {
   removeApiModel: (name) => ipcRenderer.invoke('apiModels:remove', name),
   testApiModel: (name) => ipcRenderer.invoke('apiModels:test', name),
   resume: (id) => ipcRenderer.invoke('runs:resume', id),
+  btw: (id, question) => ipcRenderer.invoke('runs:btw', id, question),
   listTodos: () => ipcRenderer.invoke('todos:list'),
   addTodo: (t) => ipcRenderer.invoke('todos:add', t),
   removeTodo: (id) => ipcRenderer.invoke('todos:remove', id),
