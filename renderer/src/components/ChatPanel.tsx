@@ -7,6 +7,8 @@ export function ChatPanel({ run }: { run: RunView }) {
   const [text, setText] = useState('');
   const bottom = useRef<HTMLDivElement>(null);
   const ready = run.status === 'chat';
+  // 运行停着（应用重启过、出过错）：模型并没有在回复，要先把运行接上
+  const stopped = run.status === 'paused' || run.status === 'error';
 
   useEffect(() => { bottom.current?.scrollIntoView({ behavior: 'smooth' }); }, [run.chat.length, run.status]);
 
@@ -30,10 +32,16 @@ export function ChatPanel({ run }: { run: RunView }) {
         {!ready && run.status === 'running' && <div className="pulse text-sm text-mute">模型思考中…</div>}
         <div ref={bottom} />
       </div>
+      {stopped && (
+        <div className="flex items-center gap-3 border-t border-warn/40 bg-warn/10 px-4 py-2.5 text-sm text-warn">
+          <span className="min-w-0 flex-1">{run.status === 'error' ? '上一次出错中断了，对话还没接上。' : '这次运行停着，对话还没接上（比如应用重启过）。'}之前聊的内容都在。</span>
+          <button className="shrink-0 rounded-md bg-accent px-3 py-1.5 font-medium text-bg hover:brightness-110" onClick={() => api.resume(run.id)}>接着聊</button>
+        </div>
+      )}
       <div className="border-t border-line p-3">
         <textarea
           className="h-24 w-full resize-none rounded-md border border-line bg-bg p-3 text-sm outline-none focus:border-accent-dim disabled:opacity-50"
-          placeholder={ready ? '回复模型…（⌘↩ 发送）' : '等模型回复…'}
+          placeholder={ready ? '回复模型…（⌘↩ 发送）' : stopped ? '先点上面的「接着聊」' : '等模型回复…'}
           disabled={!ready}
           value={text}
           onChange={(e) => setText(e.target.value)}
