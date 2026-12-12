@@ -1,0 +1,77 @@
+gavel: 1
+name: 三规划者
+description: 测试用：跳过创意，三个规划者直接按需求出方案。
+
+params:
+  request: { type: text, label: 需求 }
+
+roles:
+  planner_a: { default: claude }
+  planner_b: { default: codex }
+  planner_c: { default: claude }
+  judge:     { default: codex }
+  author:    { default: claude }
+  reviewer:  { default: codex }
+
+stages:
+  - id: plan
+    name: 规划
+    kind: parallel
+    roles: [planner_a, planner_b, planner_c]
+    access: read
+    inputs: [params.request]
+    system: builtin:plan-system
+    prompt: builtin:plan
+    output: { type: plan }
+    gate: always
+
+  - id: review
+    name: 评审
+    kind: judge
+    roles: [judge]
+    access: read
+    candidates: plan
+    inputs: [params.request]
+    mode: merge
+    anonymize: true
+    system: builtin:judge-system
+    prompt: builtin:judge-merge
+    output: { type: plan }
+    gate: always
+
+  - loop: fix
+    name: 主笔与复核
+    max: 3
+    until: verify.passed
+    feedback: { from: [verify], to: exec }
+    on_max: gate
+    stages:
+      - id: exec
+        name: 主笔
+        kind: execute
+        role: author
+        access: write
+        inputs: [params.request, review]
+        system: builtin:execute-system
+        prompt: builtin:execute
+        fix: builtin:fix
+        output: { type: changeset }
+        gate: always
+
+      - id: verify
+        name: 复核
+        kind: verify
+        role: reviewer
+        access: read+run
+        inputs: [params.request, review, exec]
+        system: builtin:verify-system
+        prompt: builtin:verify
+        output: { type: findings }
+        gate: always
+
+  - id: merge
+    name: 合并
+    kind: deliver
+    inputs: [exec]
+    action: merge
+    gate: always

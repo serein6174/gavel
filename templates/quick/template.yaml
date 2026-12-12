@@ -1,0 +1,51 @@
+gavel: 1
+name: 小改动
+description: 跳过创意和规划：主笔直接按需求改，换一个模型复核。适合一眼能说清的小改动。
+
+params:
+  request: { type: text, label: 需求 }
+
+roles:
+  author:   { default: claude }
+  reviewer: { default: codex }
+
+constraints:
+  - { differ: [author, reviewer], by: model, level: prefer, message: 注意：复核与主笔是同一个模型 }
+
+stages:
+  - loop: fix
+    name: 主笔与复核
+    max: 3
+    until: verify.passed
+    feedback: { from: [verify], to: exec }
+    on_max: gate
+    stages:
+      - id: exec
+        name: 主笔
+        kind: execute
+        role: author
+        access: write
+        inputs: [params.request]
+        system: builtin:execute-system
+        prompt: builtin:execute-from-request
+        fix: builtin:fix
+        output: { type: changeset }
+        gate: always
+
+      - id: verify
+        name: 复核
+        kind: verify
+        role: reviewer
+        access: read+run
+        inputs: [params.request, exec]
+        system: builtin:verify-system
+        prompt: builtin:verify-from-request
+        output: { type: findings }
+        gate: always
+
+  - id: merge
+    name: 合并
+    kind: deliver
+    inputs: [exec]
+    action: merge
+    gate: always

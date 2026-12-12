@@ -1,0 +1,90 @@
+// 流程模板的数据结构。模板描述有哪些积木、谁来做、怎么循环；不含任何本机设置。
+
+export type Kind = 'chat' | 'parallel' | 'judge' | 'execute' | 'verify' | 'deliver';
+export const KINDS: Kind[] = ['chat', 'parallel', 'judge', 'execute', 'verify', 'deliver'];
+
+// read+run：只读，但允许跑命令（复核跑测试），跑完由引擎检查并还原工作区
+export type AccessSpec = 'none' | 'read' | 'read+run' | 'write';
+
+export interface StageSpec {
+  id: string;
+  name: string;
+  kind: Kind;
+  // parallel、judge 用 roles，其余用 role；deliver 都不用
+  role?: string;
+  roles?: string[];
+  access?: AccessSpec;
+  // 'params.<参数名>' 或前面某块积木的编号
+  inputs: string[];
+  // 仅 judge：被比较的那块 parallel 积木
+  candidates?: string;
+  // 提示词：'builtin:<名字>' 或相对模板目录的文件
+  system?: string;
+  prompt?: string;
+  // 仅 chat：把对话浓缩成产出时用的提示词
+  finalize?: string;
+  // 仅 execute：带着待修复问题再跑时用的提示词
+  fix?: string;
+  output?: { type: string };
+  // 仅 judge
+  mode?: 'merge';
+  anonymize?: boolean;
+  // 仅 deliver
+  action?: 'merge';
+  requires?: string[];
+  gate: 'always';
+}
+
+export interface LoopSpec {
+  loop: string;
+  name: string;
+  max: number;
+  // '<积木编号>.passed'，多个用 and 连接
+  until: string;
+  // 退出条件不满足时，把 from 的问题清单交给 to，再跑一轮
+  feedback: { from: string[]; to: string };
+  on_max: 'gate';
+  stages: NodeSpec[];
+}
+
+export type NodeSpec = StageSpec | LoopSpec;
+
+export const isLoop = (n: NodeSpec): n is LoopSpec => 'loop' in n;
+
+export interface Constraint {
+  differ: string[];
+  by: 'model' | 'vendor';
+  level: 'require' | 'prefer';
+  // 不满足时显示的文字，不写则自动生成
+  message?: string;
+}
+
+export interface Template {
+  gavel: 1;
+  // 模板目录名
+  id: string;
+  name: string;
+  description?: string;
+  params: Record<string, { type: 'text'; label?: string }>;
+  roles: Record<string, { default: string }>;
+  constraints: Constraint[];
+  stages: NodeSpec[];
+  dir: string;
+  // template.yaml 与它引用的非内置提示词文件内容的 sha256
+  hash: string;
+}
+
+export interface Issue {
+  // 出问题的位置，如 stages[3].stages[0].inputs[1]
+  path: string;
+  line?: number;
+  message: string;
+}
+
+export class TemplateError extends Error {
+  issues: Issue[];
+  constructor(dir: string, issues: Issue[]) {
+    super(`模板 ${dir} 有 ${issues.length} 个问题：\n` + issues.map((i) => `  ${i.line ? `第 ${i.line} 行 ` : ''}${i.path ? `${i.path}：` : ''}${i.message}`).join('\n'));
+    this.issues = issues;
+  }
+}

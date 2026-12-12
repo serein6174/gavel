@@ -1,0 +1,92 @@
+gavel: 1
+name: 默认五步
+description: 创意 → 双方案 → 匿名评审合并 → 主笔 → 换模型复核，每一步你来拍板。
+
+params:
+  request: { type: text, label: 需求 }
+
+roles:
+  ideator:   { default: claude }
+  planner_a: { default: claude }
+  planner_b: { default: codex }
+  judge:     { default: claude }
+  author:    { default: claude }
+  reviewer:  { default: codex }
+
+constraints:
+  - { differ: [planner_a, planner_b], by: model, level: prefer, message: 两个规划者是同一个模型，方案容易趋同。 }
+  - { differ: [author, reviewer], by: model, level: prefer, message: 注意：复核与主笔是同一个模型 }
+
+stages:
+  - id: brief
+    name: 创意
+    kind: chat
+    role: ideator
+    access: read
+    inputs: [params.request]
+    system: builtin:brief-system
+    finalize: builtin:brief-finalize
+    output: { type: brief }
+    gate: always
+
+  - id: plan
+    name: 规划
+    kind: parallel
+    roles: [planner_a, planner_b]
+    access: read
+    inputs: [brief]
+    system: builtin:plan-system
+    prompt: builtin:plan
+    output: { type: plan }
+    gate: always
+
+  - id: review
+    name: 评审
+    kind: judge
+    roles: [judge]
+    access: read
+    candidates: plan
+    inputs: [brief]
+    mode: merge
+    anonymize: true
+    system: builtin:judge-system
+    prompt: builtin:judge-merge
+    output: { type: plan }
+    gate: always
+
+  - loop: fix
+    name: 主笔与复核
+    max: 3
+    until: verify.passed
+    feedback: { from: [verify], to: exec }
+    on_max: gate
+    stages:
+      - id: exec
+        name: 主笔
+        kind: execute
+        role: author
+        access: write
+        inputs: [brief, review]
+        system: builtin:execute-system
+        prompt: builtin:execute
+        fix: builtin:fix
+        output: { type: changeset }
+        gate: always
+
+      - id: verify
+        name: 复核
+        kind: verify
+        role: reviewer
+        access: read+run
+        inputs: [brief, review, exec]
+        system: builtin:verify-system
+        prompt: builtin:verify
+        output: { type: findings }
+        gate: always
+
+  - id: merge
+    name: 合并
+    kind: deliver
+    inputs: [exec]
+    action: merge
+    gate: always
