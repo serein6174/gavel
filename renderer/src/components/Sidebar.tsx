@@ -2,10 +2,10 @@ import type { RunView } from '../../../src/view.ts';
 import type { Page } from '../App.tsx';
 
 const GROUPS: { title: string; match: (v: RunView) => boolean }[] = [
-  { title: '等你', match: (v) => v.status === 'waiting' || v.status === 'chat' },
+  { title: '待确认', match: (v) => v.status === 'waiting' || v.status === 'chat' },
   { title: '进行中', match: (v) => v.status === 'running' },
-  { title: '停着的', match: (v) => v.status === 'paused' || v.status === 'error' },
-  { title: '之前的', match: (v) => v.status === 'done' },
+  { title: '已暂停', match: (v) => v.status === 'paused' || v.status === 'error' },
+  { title: '已完成', match: (v) => v.status === 'done' },
 ];
 
 // 一次运行现在到哪了，一句话
@@ -15,6 +15,20 @@ function where(v: RunView) {
   return v.stages.find((s) => s.id === v.stage)?.name ?? '';
 }
 
+// 标志：落槌。底色跟文字走，图形用侧栏的底色镂出来
+export function Logo({ size = 18 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden>
+      <rect width="64" height="64" rx="14" fill="currentColor" />
+      <g fill="none" stroke="var(--color-side)" strokeLinecap="round" strokeWidth="5">
+        <rect x="15" y="17" width="24" height="13" rx="3" transform="rotate(-45 27 23.5)" fill="var(--color-side)" stroke="none" />
+        <path d="M31 28 L45 42" />
+        <path d="M16 48 H38" />
+      </g>
+    </svg>
+  );
+}
+
 export function Sidebar({ runs, page, onPage }: { runs: RunView[]; page: Page; onPage: (p: Page) => void }) {
   const sorted = [...runs].sort((a, b) => b.id.localeCompare(a.id));
   const row = (on: boolean) => `nodrag flex w-full items-center gap-2 rounded-[7px] px-2 py-1.5 text-left transition-colors ${on ? 'bg-hover text-ink' : 'text-ink/80 hover:bg-hover'}`;
@@ -22,7 +36,7 @@ export function Sidebar({ runs, page, onPage }: { runs: RunView[]; page: Page; o
     <aside className="drag flex w-[248px] shrink-0 flex-col border-r border-line bg-side px-2 pb-2">
       <div className="h-10" />
       <div className="flex items-center justify-between px-2 pb-2">
-        <b className="font-semibold">Gavel</b>
+        <b className="flex items-center gap-2 font-semibold"><Logo />Gavel</b>
         <button title="新建运行" className="nodrag grid h-7 w-7 place-items-center rounded-[7px] text-mute hover:bg-hover hover:text-ink" onClick={() => onPage({ kind: 'new' })}>＋</button>
       </div>
       <button className={row(page.kind === 'new')} onClick={() => onPage({ kind: 'new' })}>＋ 新建运行</button>

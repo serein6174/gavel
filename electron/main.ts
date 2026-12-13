@@ -27,6 +27,8 @@ const hidden = !!process.env.GAVEL_HIDDEN;
 const manager = new RunManager((v: RunView) => win?.webContents.send('run', v));
 manager.onWaitingChange = (waiting) => app.dock?.setBadge(waiting.length ? String(waiting.length) : '');
 
+const ICON = join(import.meta.dirname, '../../build/icon.png');
+
 function createWindow() {
   win = new BrowserWindow({
     width: 1360,
@@ -37,6 +39,8 @@ function createWindow() {
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#171717' : '#ffffff',
     titleBarStyle: 'hiddenInset',
     title: 'Gavel',
+    // Windows / Linux 的窗口和任务栏图标；macOS 用应用包自己的图标
+    icon: ICON,
     webPreferences: { preload: join(import.meta.dirname, '../preload/index.cjs'), sandbox: false },
   });
   win.on('closed', () => { win = undefined; });
@@ -104,9 +108,9 @@ ipcMain.handle('todos:add', async (_e, t: { text: string; repo: string; template
 ipcMain.handle('todos:remove', (_e, id: string) => removeTodo(id));
 ipcMain.handle('todos:run', async (_e, id: string, templateId: string, opts?: { roles?: Record<string, string>; params?: Record<string, string>; budgetUsd?: number }) => {
   const todo = (await listTodos()).find((x) => x.id === id);
-  if (!todo) throw new Error('这条待办已经不在了');
-  if (todo.runId) throw new Error('这条待办已经跑过了');
-  if (manager.activeIn(todo.repo) >= MAX_ACTIVE_PER_REPO) throw new Error(`这个仓库已经有 ${MAX_ACTIVE_PER_REPO} 个运行在进行，先处理完一个再跑下一条`);
+  if (!todo) throw new Error('该待办已不存在');
+  if (todo.runId) throw new Error('该待办已运行过');
+  if (manager.activeIn(todo.repo) >= MAX_ACTIVE_PER_REPO) throw new Error(`该仓库已有 ${MAX_ACTIVE_PER_REPO} 个运行在进行，请先处理完其中一个`);
   const dir = templateDir(templateId);
   if (!dir) throw new Error(`没有名为 ${templateId} 的模板`);
   // 没特意选的角色沿用这个模板上次选的模型，模板里已经没有的角色不带
@@ -118,7 +122,7 @@ ipcMain.handle('todos:run', async (_e, id: string, templateId: string, opts?: { 
 });
 ipcMain.handle('repo:pick', async () => {
   // createDirectory：在选择框里可以直接新建文件夹
-  const r = await dialog.showOpenDialog(win!, { properties: ['openDirectory', 'createDirectory'], title: '选择或新建一个文件夹', buttonLabel: '用这个文件夹' });
+  const r = await dialog.showOpenDialog(win!, { properties: ['openDirectory', 'createDirectory'], title: '选择或新建一个文件夹', buttonLabel: '使用此文件夹' });
   return r.canceled ? null : r.filePaths[0];
 });
 // 模板决定要的是仓库还是普通文件夹
@@ -164,7 +168,7 @@ const apiView = (m: ApiModel): ApiModelView => {
 function encryptKey(key: string): string {
   // Linux 上没有密钥环时会退化成等同明文的存法，那不如不存
   const weak = process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text';
-  if (!safeStorage.isEncryptionAvailable() || weak) throw new Error('这台机器上没法安全地保存密钥。请改用环境变量：在「环境变量名」里填变量名，并在系统里设好它');
+  if (!safeStorage.isEncryptionAvailable() || weak) throw new Error('本机无法安全保存密钥。请改用环境变量：在「环境变量名」中填写变量名，并在系统中设置该变量');
   return safeStorage.encryptString(key.trim()).toString('base64');
 }
 
@@ -184,7 +188,7 @@ ipcMain.handle('providers:save', async (_e, input: Partial<ApiProvider>, key?: s
   const list = s.apiProviders ?? [];
   const old = list.find((x) => x.name === (original ?? input.name));
   const p = cleanProvider({ ...input, keyEnc: old?.keyEnc });
-  if (list.some((x) => x.name === p.name && x !== old)) throw new Error(`已经有一个叫 ${p.name} 的接入点了`);
+  if (list.some((x) => x.name === p.name && x !== old)) throw new Error(`已存在名为 ${p.name} 的接入点`);
   if (key?.trim()) p.keyEnc = encryptKey(key);
   await saveSettings({ ...s, apiProviders: old ? list.map((x) => (x === old ? p : x)) : [...list, p] });
   unlockKeys(await loadSettings());
@@ -197,14 +201,14 @@ ipcMain.handle('providers:models', async (_e, name: string) => {
   const p = ((await loadSettings()).apiProviders ?? []).find((x) => x.name === name);
   if (!p) throw new Error(`没有名为 ${name} 的接入点`);
   const key = process.env[p.keyEnv];
-  if (!key) throw new Error('这个接入点还没有密钥');
-  const res = await fetch(`${p.baseUrl}/models`, { headers: { authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(20000) }).catch((e) => { throw new Error(`连不上 ${p.baseUrl}：${e?.message ?? e}`); });
+  if (!key) throw new Error('该接入点未设置密钥');
+  const res = await fetch(`${p.baseUrl}/models`, { headers: { authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(20000) }).catch((e) => { throw new Error(`无法连接 ${p.baseUrl}：${e?.message ?? e}`); });
   const body = await res.text();
   if (!res.ok) throw new Error(`接口返回 ${res.status}：${body.slice(0, 200).replaceAll(key, '***')}`);
   let data: any;
-  try { data = JSON.parse(body); } catch { throw new Error('接口返回的不是 JSON，这个接入点可能不支持列出模型，手动加吧'); }
+  try { data = JSON.parse(body); } catch { throw new Error('接口返回的不是 JSON，该接入点可能不支持列出模型，请手动添加'); }
   const ids = (Array.isArray(data) ? data : data.data ?? data.models ?? []).map((m: any) => (typeof m === 'string' ? m : m?.id)).filter((x: unknown): x is string => typeof x === 'string');
-  if (!ids.length) throw new Error('接口没有返回模型列表，手动加吧');
+  if (!ids.length) throw new Error('接口没有返回模型列表，请手动添加');
   return [...new Set<string>(ids)].sort();
 });
 ipcMain.handle('apiModels:list', async () => ((await loadSettings()).apiModels ?? []).map(apiView));
@@ -229,6 +233,8 @@ ipcMain.handle('env:check', (_e, ping: boolean) => checkEnv(ping));
 
 app.whenReady().then(async () => {
   if (hidden) app.dock?.hide();
+  // 开发模式下没有应用包，Dock 图标要自己设
+  else if (!app.isPackaged) app.dock?.setIcon(ICON);
   await loadLoginEnv();
   applySettings(await loadSettings());
   unlockKeys(await loadSettings());
@@ -250,8 +256,8 @@ app.on('before-quit', (e) => {
   if (quitting || n === 0 || hidden) { killAll(); return; }
   const r = dialog.showMessageBoxSync({
     type: 'warning',
-    message: `有 ${n} 个运行的模型正在干活`,
-    detail: '退出会中断它们，之后可以在应用里继续。',
+    message: `有 ${n} 个运行正在进行`,
+    detail: '退出会中断这些运行，之后可在应用中继续。',
     buttons: ['退出', '取消'],
     defaultId: 1,
     cancelId: 1,

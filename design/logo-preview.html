@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh">
+<meta charset="utf-8">
+<title>Gavel 标志候选</title>
+<style>
+  body { margin: 0; font: 14px/1.6 -apple-system, "PingFang SC", sans-serif; background: #f4f4f3; color: #1a1a1a; padding: 32px; }
+  h1 { font-size: 18px; margin: 0 0 4px; } p { margin: 0 0 24px; color: #666; }
+  .row { display: grid; grid-template-columns: 150px 1fr 1fr; gap: 16px; margin-bottom: 16px; align-items: stretch; }
+  .name { padding-top: 12px; } .name b { display: block; font-size: 15px; } .name span { color: #666; font-size: 13px; }
+  .pad { border-radius: 12px; padding: 20px; display: flex; align-items: center; gap: 22px; }
+  .light { background: #fff; color: #111; border: 1px solid #e3e3e1; } .dark { background: #161616; color: #f2f2f2; }
+  .word { font-size: 22px; font-weight: 600; letter-spacing: -0.01em; margin-left: -10px; }
+  svg { flex: none; }
+</style>
+<h1>Gavel 标志候选</h1>
+<p>每行一个方案：应用图标（128）、侧栏大小（32）、最小尺寸（16）、配字。左浅色右深色。图标底色在浅色下是黑、深色下是白。</p>
+
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <!-- A：落槌。斜放的槌头 + 柄 + 底座一横 -->
+    <symbol id="a" viewBox="0 0 64 64">
+      <rect width="64" height="64" rx="14" fill="currentColor"/>
+      <g fill="none" stroke="var(--ink)" stroke-linecap="round" stroke-width="5">
+        <rect x="15" y="17" width="24" height="13" rx="3" transform="rotate(-45 27 23.5)" fill="var(--ink)" stroke="none"/>
+        <path d="M31 28 L45 42"/>
+        <path d="M16 48 H38"/>
+      </g>
+    </symbol>
+    <!-- B：汇合。几条线并成一条，落在一个点上 -->
+    <symbol id="b" viewBox="0 0 64 64">
+      <rect width="64" height="64" rx="14" fill="currentColor"/>
+      <g fill="none" stroke="var(--ink)" stroke-linecap="round" stroke-linejoin="round" stroke-width="5">
+        <path d="M14 18 C28 18 26 32 38 32"/>
+        <path d="M14 46 C28 46 26 32 38 32"/>
+        <path d="M14 32 H38"/>
+      </g>
+      <circle cx="46" cy="32" r="6" fill="var(--ink)"/>
+    </symbol>
+    <!-- C：字母 G，开口处的一横就是那一槌 -->
+    <symbol id="c" viewBox="0 0 64 64">
+      <rect width="64" height="64" rx="14" fill="currentColor"/>
+      <path d="M46 22 A17 17 0 1 0 49 34" fill="none" stroke="var(--ink)" stroke-width="6" stroke-linecap="round"/>
+      <rect x="31" y="29" width="21" height="9" rx="2.5" fill="var(--ink)"/>
+    </symbol>
+    <!-- D：并排两份，选中一份 -->
+    <symbol id="d" viewBox="0 0 64 64">
+      <rect width="64" height="64" rx="14" fill="currentColor"/>
+      <rect x="14" y="16" width="15" height="32" rx="4" fill="none" stroke="var(--ink)" stroke-width="4" opacity=".55"/>
+      <rect x="35" y="16" width="15" height="32" rx="4" fill="var(--ink)"/>
+    </symbol>
+  </defs>
+</svg>
+
+<script>
+  const items = [
+    ['a', 'A 落槌', '斜放的槌头和底座，最直接对应名字'],
+    ['b', 'B 汇合', '几个模型的线并成一条，落在你定的那个点上'],
+    ['c', 'C 字母 G', 'G 的那一横加粗成槌头，辨识度靠字形'],
+    ['d', 'D 二选一', '并排两份方案，选中一份'],
+  ];
+  const cell = (id, cls, ink) => `<div class="pad ${cls}" style="--ink:${ink}">
+    <svg width="96" height="96"><use href="#${id}"/></svg>
+    <svg width="32" height="32"><use href="#${id}"/></svg>
+    <svg width="16" height="16"><use href="#${id}"/></svg>
+    <span class="word">Gavel</span></div>`;
+  document.body.insertAdjacentHTML('beforeend', items.map(([id, name, note]) =>
+    `<div class="row"><div class="name"><b>${name}</b><span>${note}</span></div>${cell(id, 'light', '#fff')}${cell(id, 'dark', '#161616')}</div>`).join(''));
+</script>
+</html>
