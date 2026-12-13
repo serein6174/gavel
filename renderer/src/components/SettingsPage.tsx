@@ -42,7 +42,9 @@ export function SettingsPage() {
         <h1 className="text-xl font-semibold">设置</h1>
         {row('claude 命令路径', 'claudePath', 'claude', '留空则从 PATH 里找')}
         {row('codex 命令路径', 'codexPath', 'codex', '留空则从 PATH 里找')}
-        {row('CLAUDE_CONFIG_DIR', 'claudeConfigDir', envDir ?? '（未设置，使用 ~/.claude）', `claude 的登录信息所在目录。当前生效：${envDir ?? '未设置'}`)}
+        {/* 输入框里不放系统环境里的值当提示，免得看起来像是预先填好的 */}
+        {row('claude 的登录信息目录（CLAUDE_CONFIG_DIR）', 'claudeConfigDir', '一般不用填',
+          s.claudeConfigDir ? '用的是你在这里填的目录。' : envDir ? `没有填。现在用的是你系统环境变量里的：${envDir}` : '没有填。现在用的是 claude 默认的 ~/.claude。')}
         <div className="flex gap-2">
           <button className="rounded-md bg-accent px-4 py-1.5 text-sm font-medium text-bg" onClick={save}>{saved ? '已保存' : '保存'}</button>
           <button className="rounded-md border border-line px-3 py-1.5 text-sm hover:border-accent-dim disabled:opacity-40" disabled={!!busy} onClick={() => check(false)}>
