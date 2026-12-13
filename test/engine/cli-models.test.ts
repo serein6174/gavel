@@ -1,4 +1,5 @@
 // 订阅（命令行）下面可以选模型；gemini 命令行的调用方式。
+import './env.ts';
 import assert from 'node:assert/strict';
 import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -66,4 +67,33 @@ test('gemini：只读用 default 档、动手用 yolo 档；选的模型、续�
     if (saved.fake) process.env.GAVEL_FAKE_AGENTS = saved.fake;
     registerApiModels();
   }
+});
+
+test('订阅额度：codex 向它的 app-server 查；claude 从调用输出里顺带记下', async () => {
+  const { noteClaudeRateLimit, quotas, readCodexQuota } = await import('../../src/quota.ts');
+  const dir = mkdtempSync(join(tmpdir(), 'gavel-codex-'));
+  const bin = join(dir, 'codex');
+  // 冒充 codex app-server：按 JSON-RPC 一问一答
+  writeFileSync(bin, `#!/usr/bin/env node
+require('readline').createInterface({ input: process.stdin }).on('line', (l) => {
+  const m = JSON.parse(l);
+  if (m.method === 'initialize') console.log(JSON.stringify({ id: m.id, result: {} }));
+  if (m.method === 'account/rateLimits/read') console.log(JSON.stringify({ id: m.id, result: { rateLimits: { planType: 'plus', rateLimitReachedType: null,
+    primary: { usedPercent: 7, windowDurationMins: 300, resetsAt: 4102444800 }, secondary: { usedPercent: 3.4, windowDurationMins: 10080, resetsAt: 4102444800 } } } }));
+});
+`);
+  chmodSync(bin, 0o755);
+  const saved = commands.codex;
+  commands.codex = bin;
+  try {
+    const q = await readCodexQuota();
+    assert.deepEqual({ ...q, at: 0 }, { cli: 'codex', plan: 'plus', limited: undefined, at: 0, windows: [{ minutes: 300, usedPercent: 7, resetsAt: 4102444800000 }, { minutes: 10080, usedPercent: 3, resetsAt: 4102444800000 }] });
+  } finally { commands.codex = saved; }
+
+  // 过了重置时间的窗口按 0 算
+  noteClaudeRateLimit({ status: 'allowed', unifiedWindows: { five_hour: { utilization: 0.42, resetsAt: 1 }, seven_day: { utilization: 0.17, resetsAt: 4102444800 } } });
+  // 不去问真的 codex
+  process.env.GAVEL_FAKE_AGENTS ??= 'none';
+  const claude = (await quotas()).find((x) => x.cli === 'claude')!;
+  assert.deepEqual(claude.windows, [{ minutes: 300, usedPercent: 0, resetsAt: undefined }, { minutes: 10080, usedPercent: 17, resetsAt: 4102444800000 }]);
 });

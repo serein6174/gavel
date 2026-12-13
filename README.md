@@ -126,6 +126,8 @@ cp templates/default/template.yaml ~/.gavel/templates/mine/
 
 三个订阅命令行（claude、codex、gemini）默认用各自的默认模型。想指定模型，在设置页「订阅（命令行）」里给它填上可选模型（逗号分隔，比如 claude 填 `opus, sonnet`），选模型时就会多出 `claude/opus` 这样的选项；也可以直接写在 `~/.gavel/settings.json` 的 `cliModels` 里。
 
+侧栏底部的「订阅额度」显示各个订阅在 5 小时和本周两个窗口里用了多少，鼠标停在上面能看到重置时间。codex 的是实时向它查的（不调用模型，不占额度）；claude 没有可查的命令，数据来自最近一次调用，所以一段时间没用 claude 时数字可能偏旧；gemini 的暂时没有。
+
 gemini 命令行的接法是照官方文档写的，还没有在真实账号上跑过，几点差别先说明：它没有结构化输出，评审和复核的结果靠提示词要求它输出 JSON；没有「完全不给工具」的档位，对话步骤里它也能读当前目录的文件；花费没有统计。
 
 除了这三个命令行，还可以登记兼容 OpenAI 格式的接口模型（DeepSeek、各家聚合接口等），相当于自定义模型。

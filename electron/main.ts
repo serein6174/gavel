@@ -6,6 +6,7 @@ import { callAgent, killAll } from '../src/agents.ts';
 import type { Answer } from '../src/desk.ts';
 import { docxToHtml, isDocx } from '../src/doc-text.ts';
 import { convertLegacy } from '../src/legacy.ts';
+import { quotas } from '../src/quota.ts';
 import { CLI_NAMES, cleanApiModel, cleanCliModels, cleanProvider, modelInfo, modelNames, providerAliases, type ApiModel, type ApiProvider } from '../src/models.ts';
 import { codePack } from '../src/packs/code/index.ts';
 import { applySettings, loadSettings, rememberRoles, rolesFor, saveSettings, type Settings } from '../src/settings.ts';
@@ -55,6 +56,7 @@ function guardPath(p: string): string {
 }
 
 ipcMain.handle('runs:list', () => manager.list());
+ipcMain.handle('quota:get', () => quotas());
 ipcMain.handle('models:list', () => modelNames().map((name) => ({ name, tools: !!modelInfo(name)?.tools })));
 ipcMain.handle('runs:new', async (_e, repo: string, request: string, templateId: string, roles: Record<string, string>, opts?: { params?: Record<string, string>; budgetUsd?: number }) => {
   const id = await manager.create(repo, request, templateId, roles, opts);

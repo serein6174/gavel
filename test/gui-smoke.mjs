@@ -13,6 +13,8 @@ await page.waitForSelector('[data-template]');
 // 流程模板是从应用内置的目录读出来的：列表为空说明模板或提示词文件没被找到
 const templates = (await page.locator('[data-template] b').allInnerTexts());
 if (!templates.includes('默认五步') || !templates.includes('小改动')) throw new Error(`流程列表里缺少内置模板：${JSON.stringify(templates)}`);
+// 侧栏底部的订阅额度（本机装了 codex 且已登录才会有）
+await page.waitForSelector('[data-quota]', { timeout: 20000 }).catch(() => console.log('没有拿到订阅额度'));
 await page.screenshot({ path: join(out, 'smoke-new.png') });
 await page.click('text=⚙ 设置');
 // 给订阅的命令行填上可选模型：选模型的地方多出「claude/opus」

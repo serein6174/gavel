@@ -12,6 +12,7 @@ const api: GavelApi = {
   checkRoles: (templateId, roles) => ipcRenderer.invoke('templates:check', templateId, roles),
   newRun: (repo, request, templateId, roles, opts) => ipcRenderer.invoke('runs:new', repo, request, templateId, roles, opts),
   listModels: () => ipcRenderer.invoke('models:list'),
+  quotas: () => ipcRenderer.invoke('quota:get'),
   listProviders: () => ipcRenderer.invoke('providers:list'),
   saveProvider: (p, key, original) => ipcRenderer.invoke('providers:save', p, key, original),
   removeProvider: (name) => ipcRenderer.invoke('providers:remove', name),

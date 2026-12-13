@@ -1,4 +1,7 @@
+import { useEffect, useState } from 'react';
+import type { Quota } from '../../../src/quota.ts';
 import type { RunView } from '../../../src/view.ts';
+import { api } from '../api.ts';
 import type { Page } from '../App.tsx';
 
 const GROUPS: { title: string; match: (v: RunView) => boolean }[] = [
@@ -13,6 +16,47 @@ function where(v: RunView) {
   if (!v.stages.length) return '无法读取';
   if (v.status === 'done') return v.merged ? (v.workspaceKind === 'folder' ? '已放回' : '已合并') : '已完成';
   return v.stages.find((s) => s.id === v.stage)?.name ?? '';
+}
+
+const windowName = (minutes: number) => (minutes === 300 ? '5 小时' : minutes === 10080 ? '本周' : minutes >= 1440 ? `${Math.round(minutes / 1440)} 天` : `${Math.round(minutes / 60)} 小时`);
+const clock = (t: number) => {
+  const d = new Date(t);
+  const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  return d.toDateString() === new Date().toDateString() ? hm : `${d.getMonth() + 1}月${d.getDate()}日 ${hm}`;
+};
+
+// 订阅额度：每个订阅在各个时间窗口里用了多少。有模型在运行时一分钟刷新一次，平时五分钟一次
+function QuotaPanel({ busy }: { busy: number }) {
+  const [list, setList] = useState<Quota[]>([]);
+  useEffect(() => {
+    let alive = true;
+    const load = () => api.quotas?.().then((q) => alive && setList(q)).catch(() => {});
+    load();
+    const timer = setInterval(load, busy ? 60_000 : 300_000);
+    return () => { alive = false; clearInterval(timer); };
+  }, [busy]);
+  const shown = list.filter((q) => q.windows.length);
+  if (!shown.length) return null;
+  return (
+    <div data-quota className="nodrag mb-1 border-t border-line px-2 pb-1 pt-2.5">
+      <div className="pb-1 text-xs text-mute">订阅额度</div>
+      {shown.map((q) => (
+        <div key={q.cli} className="py-1" title={`${q.plan ? `套餐：${q.plan}\n` : ''}${q.cli === 'claude' ? '数据来自最近一次调用' : '实时查询'}，更新于 ${clock(q.at)}`}>
+          <div className="flex items-baseline justify-between text-xs">
+            <span className="text-ink/80">{q.cli}</span>
+            {q.limited && <span className="text-bad">已达上限</span>}
+          </div>
+          {q.windows.map((w) => (
+            <div key={w.minutes} className="mt-1 flex items-center gap-2 text-[11px] text-mute" title={w.resetsAt ? `${clock(w.resetsAt)} 重置` : undefined}>
+              <span className="w-9 shrink-0">{windowName(w.minutes)}</span>
+              <span className="h-1 min-w-0 flex-1 overflow-hidden rounded-full bg-line"><span className={`block h-full rounded-full ${w.usedPercent >= 90 ? 'bg-bad' : w.usedPercent >= 70 ? 'bg-warn' : 'bg-ink/60'}`} style={{ width: `${Math.min(100, w.usedPercent)}%` }} /></span>
+              <span className="w-8 shrink-0 text-right tabular-nums">{w.usedPercent}%</span>
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
 }
 
 // 标志：落槌。底色跟文字走，图形用侧栏的底色镂出来
@@ -67,6 +111,7 @@ export function Sidebar({ runs, page, onPage }: { runs: RunView[]; page: Page; o
           );
         })}
       </div>
+      <QuotaPanel busy={runs.filter((v) => v.status === 'running').length} />
       <button className={row(page.kind === 'settings')} onClick={() => onPage({ kind: 'settings' })}>⚙ 设置</button>
     </aside>
   );

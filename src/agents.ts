@@ -7,6 +7,7 @@ import { join, sep } from 'node:path';
 import { callApi } from './api-agent.ts';
 import { callFake } from './fake-agent.ts';
 import { modelInfo, type CliName } from './models.ts';
+import { noteClaudeRateLimit } from './quota.ts';
 import { argsMustBeSingleLine, isWin, killTree, spawnTool } from './platform.ts';
 
 // 三个命令行代理；设置里登记的接口模型也按名字传进来
@@ -133,7 +134,8 @@ async function callClaude(c: AgentCall): Promise<AgentResult> {
         if (b.type === 'tool_use' && b.name !== 'StructuredOutput') c.onEvent?.('tool', `${b.name} ${short(rel(b.input?.file_path ?? b.input?.pattern ?? b.input?.command ?? b.input), 80)}`);
         else if (b.type === 'text' && b.text.trim()) c.onEvent?.('text', short(b.text, 300));
       }
-    } else if (ev.type === 'result') result = ev;
+    } else if (ev.type === 'rate_limit_event') noteClaudeRateLimit(ev.rate_limit_info);
+    else if (ev.type === 'result') result = ev;
   });
   if (!result) throw new Error(`claude 异常退出（${code}）：${short(stderr, 500)}`);
   if (result.is_error) throw new Error(`claude 报错：${short(result.result, 500)}`);

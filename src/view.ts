@@ -132,6 +132,8 @@ export interface GavelApi {
   newRun(repo: string, request: string, templateId: string, roles: Record<string, string>, opts?: { params?: Record<string, string>; budgetUsd?: number }): Promise<string>;
   // 可以绑到角色上的模型：两个命令行代理，加上设置里登记的接口模型
   listModels(): Promise<{ name: string; tools: boolean }[]>;
+  // 各个订阅现在的额度用量
+  quotas(): Promise<import('./quota.ts').Quota[]>;
   // 接入点：一个地址一把密钥，下面挂多个模型
   listProviders(): Promise<ProviderView[]>;
   // original：改名时给出原来的名字；key：新填的密钥，不传就保留原来的
