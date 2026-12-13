@@ -1,13 +1,14 @@
 // 模型适配器：把 claude / codex 命令行统一成一次调用、一个结果。
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createWriteStream } from 'node:fs';
-import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { callApi } from './api-agent.ts';
 import { callFake } from './fake-agent.ts';
 import { modelInfo, type CliName } from './models.ts';
 import { noteClaudeRateLimit } from './quota.ts';
+import { HOME } from './store.ts';
 import { argsMustBeSingleLine, isWin, killTree, spawnTool } from './platform.ts';
 
 // 三个命令行代理；设置里登记的接口模型也按名字传进来
@@ -109,6 +110,25 @@ function runLines(cmd: string, args: string[], cwd: string, stdin: string, logFi
   });
 }
 
+// claude 续接会话时，total_cost_usd 报的是整个会话到目前为止的累计，不是这一次调用的。
+// 所以记下每个会话上次报到多少，这一次只算差额；否则每续接一次，前面的花费就被重复算一遍
+const sessionCostFile = join(HOME, 'session-costs.json');
+let sessionCosts: Record<string, number> | undefined;
+async function costOfCall(sessionId: string | undefined, resumed: boolean, total: unknown): Promise<number | undefined> {
+  if (typeof total !== 'number') return undefined;
+  if (!sessionId) return total;
+  if (!sessionCosts) { try { sessionCosts = JSON.parse(await readFile(sessionCostFile, 'utf8')); } catch { sessionCosts = {}; } }
+  const before = sessionCosts![sessionId];
+  // 续接了一个没记过的会话（这个修正之前开的）：前面花了多少不知道，这一次不计，免得把整段累计再算一遍
+  // 报的数比上次还小：说明这个版本的 claude 报的是单次花费，原样用
+  const cost = !resumed ? total : before === undefined ? 0 : total >= before ? total - before : total;
+  sessionCosts![sessionId] = resumed && before !== undefined && total < before ? before + total : total;
+  const keep = Object.entries(sessionCosts!).slice(-500);
+  sessionCosts = Object.fromEntries(keep);
+  await mkdir(HOME, { recursive: true }).then(() => writeFile(sessionCostFile, JSON.stringify(sessionCosts))).catch(() => {});
+  return cost;
+}
+
 async function callClaude(c: AgentCall): Promise<AgentResult> {
   const rel = (x: unknown) => (typeof x === 'string' ? x.split(c.cwd + sep).join('') : x);
   const args = ['-p', '--output-format', 'stream-json', '--verbose'];
@@ -139,7 +159,7 @@ async function callClaude(c: AgentCall): Promise<AgentResult> {
   });
   if (!result) throw new Error(`claude 异常退出（${code}）：${short(stderr, 500)}`);
   if (result.is_error) throw new Error(`claude 报错：${short(result.result, 500)}`);
-  return { text: result.result ?? '', structured: result.structured_output, sessionId, costUsd: result.total_cost_usd };
+  return { text: result.result ?? '', structured: result.structured_output, sessionId, costUsd: await costOfCall(sessionId, !!c.resume, result.total_cost_usd) };
 }
 
 async function callCodex(c: AgentCall): Promise<AgentResult> {

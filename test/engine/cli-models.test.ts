@@ -97,3 +97,27 @@ require('readline').createInterface({ input: process.stdin }).on('line', (l) => 
   const claude = (await quotas()).find((x) => x.cli === 'claude')!;
   assert.deepEqual(claude.windows, [{ minutes: 300, usedPercent: 0, resetsAt: undefined }, { minutes: 10080, usedPercent: 17, resetsAt: 4102444800000 }]);
 });
+
+test('claude 续接会话：报的花费是整个会话的累计，只把这一次的差额算进去', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'gavel-claude-'));
+  const bin = join(dir, 'claude');
+  const reply = (total: number) => writeFileSync(bin, `#!/usr/bin/env node
+require('fs').readFileSync(0);
+console.log(JSON.stringify({ type: 'result', session_id: 'sess-1', result: '好', total_cost_usd: ${total} }));
+`);
+  const saved = { fake: process.env.GAVEL_FAKE_AGENTS, cmd: commands.claude };
+  delete process.env.GAVEL_FAKE_AGENTS;
+  commands.claude = bin;
+  try {
+    const call = (resume?: string) => callAgent({ agent: 'claude', cwd: dir, access: 'none', prompt: 'x', resume });
+    reply(1.5); chmodSync(bin, 0o755);
+    assert.equal((await call()).costUsd, 1.5);
+    reply(4);
+    assert.equal((await call('sess-1')).costUsd, 2.5);
+    reply(9);
+    assert.equal((await call('sess-1')).costUsd, 5);
+  } finally {
+    commands.claude = saved.cmd;
+    if (saved.fake) process.env.GAVEL_FAKE_AGENTS = saved.fake;
+  }
+});
