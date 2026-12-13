@@ -2,6 +2,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { ROOT } from '../../paths.ts';
+import { renderTasks, tasksSchema } from '../../tasks.ts';
 import type { Pack } from '../types.ts';
 
 // schema 按 OpenAI 严格模式写（全部必填、禁额外字段），两家都能用。
@@ -135,6 +136,7 @@ export const codePack: Pack = {
     changeset: { label: '代码改动', file: 'diff.patch', view: 'diff' },
     check: { label: '检查结果', file: 'check.json', view: 'markdown' },
     findings: { label: '复核报告', file: 'verify.json', view: 'verify', schema: verifySchema, render: renderVerify },
+    tasks: { label: '任务清单', file: 'tasks.md', view: 'markdown', schema: tasksSchema, render: renderTasks },
   },
   prompts,
   judge: { schema: judgeSchema, render: renderJudge, final: (r) => r.final_plan },

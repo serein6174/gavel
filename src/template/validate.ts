@@ -8,7 +8,7 @@ export interface RawIssue { at: At; message: string }
 
 
 const TOP_KEYS = ['gavel', 'domain', 'name', 'description', 'params', 'roles', 'constraints', 'limits', 'stages'];
-const STAGE_KEYS = ['id', 'name', 'kind', 'role', 'roles', 'access', 'inputs', 'candidates', 'system', 'prompt', 'finalize', 'fix', 'output', 'mode', 'anonymize', 'blind', 'command', 'timeout_sec', 'action', 'requires', 'gate'];
+const STAGE_KEYS = ['id', 'name', 'kind', 'role', 'roles', 'access', 'inputs', 'candidates', 'system', 'prompt', 'finalize', 'fix', 'output', 'mode', 'anonymize', 'blind', 'command', 'timeout_sec', 'action', 'requires', 'split', 'task_review', 'parallel', 'gate'];
 const LOOP_KEYS = ['loop', 'name', 'max', 'until', 'feedback', 'on_max', 'stages'];
 // 设计稿里有、但还没实现的字段：明确拒绝，不静默忽略
 const LATER_KEYS = ['when', 'checklist', 'rubric', 'tally', 'exclude_own'];
@@ -17,6 +17,7 @@ const ACCESS: Record<Kind, string[]> = {
   chat: ['none', 'read'],
   parallel: ['none', 'read'],
   judge: ['none', 'read'],
+  split: ['none', 'read'],
   execute: ['write'],
   verify: ['read', 'read+run'],
   run: [],
@@ -251,6 +252,19 @@ export function validate(doc: unknown, pack: Pack): RawIssue[] {
     if (n.blind !== undefined && typeof n.blind !== 'boolean') err([...at, 'blind'], 'blind 只能写 true 或 false');
     only('command', ['run']);
     only('timeout_sec', ['run']);
+    only('split', ['execute']);
+    only('task_review', ['execute']);
+    only('parallel', ['execute']);
+    if (n.split !== undefined) {
+      const sp = checkRef(n.split, s, [...at, 'split']);
+      if (sp && seen.get(sp)!.spec.kind !== 'split') err([...at, 'split'], `split 要指向一块 split 积木，${sp} 不是`);
+      if (pack.workspace !== 'git') err([...at, 'split'], `${pack.label}的流程还不支持拆分并行`);
+      if (!isStr(n.task_review)) err([...at, 'task_review'], '拆分并行要写 task_review：每条任务由哪个角色复核');
+    }
+    if (n.task_review !== undefined && n.split === undefined) err([...at, 'task_review'], 'task_review 只在写了 split 时有用');
+    if (n.task_review !== undefined && !(isStr(n.task_review) && n.task_review in roles)) err([...at, 'task_review'], `角色 ${n.task_review} 没有定义`);
+    if (n.parallel !== undefined && !(Number.isInteger(n.parallel) && n.parallel >= 1 && n.parallel <= 8)) err([...at, 'parallel'], 'parallel 应该是 1 到 8 之间的整数');
+    if (n.parallel !== undefined && n.split === undefined) err([...at, 'parallel'], 'parallel 只在写了 split 时有用');
     only('action', ['deliver']);
     only('requires', ['deliver']);
 
@@ -265,6 +279,8 @@ export function validate(doc: unknown, pack: Pack): RawIssue[] {
     else if (kind === 'run' && out !== 'check') err([...at, 'output', 'type'], 'run 的输出类型必须是 check');
     else if (kind !== 'run' && out === 'check') err([...at, 'output', 'type'], '只有 run 能产出 check');
     else if (kind === 'verify' && out !== 'findings') err([...at, 'output', 'type'], 'verify 的输出类型必须是 findings');
+    else if (kind === 'split' && out !== 'tasks') err([...at, 'output', 'type'], 'split 的输出类型必须是 tasks');
+    else if (kind !== 'split' && out === 'tasks') err([...at, 'output', 'type'], '只有 split 能产出 tasks');
 
     if (kind === 'judge') {
       const c = checkRef(n.candidates, s, [...at, 'candidates']);

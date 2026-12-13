@@ -19,9 +19,10 @@ import { execute } from './kinds/execute.ts';
 import { judge } from './kinds/judge.ts';
 import { parallel } from './kinds/parallel.ts';
 import { run as runCommand } from './kinds/run.ts';
+import { split } from './kinds/split.ts';
 import { verify } from './kinds/verify.ts';
 
-export const handlers: Record<Kind, KindHandler> = { chat, parallel, judge, execute, verify, run: runCommand, deliver };
+export const handlers: Record<Kind, KindHandler> = { chat, parallel, judge, split, execute, verify, run: runCommand, deliver };
 
 // 新建一次运行。前面几步（读模板、查角色、看仓库）都不落盘，任何一步失败都不会留下半个运行。
 export async function createRun(

@@ -23,6 +23,11 @@ export interface FlowPick {
 }
 
 const GATE: Record<string, string> = { always: '', 'on-issue': '有问题时确认', auto: '自动' };
+// 拆分并行里每条任务的状态
+const TASK: Record<string, { text: string; dot: string }> = {
+  waiting: { text: '等待', dot: 'bg-faint' }, working: { text: '进行中', dot: 'pulse bg-go' }, integrated: { text: '已集成', dot: 'bg-accent' },
+  failed: { text: '未通过', dot: 'bg-bad' }, conflict: { text: '集成冲突', dot: 'bg-bad' }, blocked: { text: '被阻塞', dot: 'bg-warn' },
+};
 
 function StageBox({ n, live, pick }: { n: Stage; live?: FlowLive; pick?: FlowPick }) {
   const view = live?.stages.find((s) => s.id === n.id);
@@ -51,6 +56,7 @@ function StageBox({ n, live, pick }: { n: Stage; live?: FlowLive; pick?: FlowPic
       <div data-stage={n.id} className={`shrink-0 rounded-[10px] border border-accent-dim bg-bg px-3 pb-2.5 pt-2 ${n.roleIds.length ? 'w-[146px]' : 'min-w-[92px]'}`}>
         <div className="text-[14px] font-medium">{n.name}</div>
         {n.kind === 'run' && n.note && <div className="truncate font-mono text-[11px] text-mute" title={n.note}>{n.note}</div>}
+        {n.kind === 'execute' && n.note && <div className="text-[11px] text-mute">{n.note}</div>}
         {n.kind === 'deliver' && <div className="text-xs text-mute">由你确认</div>}
         {n.roleIds.map((r, i) => (
           <label key={r} className="mt-1.5 block">
@@ -96,6 +102,17 @@ function StageBox({ n, live, pick }: { n: Stage; live?: FlowLive; pick?: FlowPic
       </div>
       {n.kind === 'run' && n.note && <div className={`max-w-[150px] truncate font-mono text-[11px] ${todo ? 'text-faint' : 'text-mute'}`} title={n.note}>{n.note}</div>}
       {sub && <div className={`whitespace-nowrap text-[11.5px] ${todo ? 'text-faint' : waiting ? 'text-warn' : 'text-mute'} ${live ? 'pl-[13px]' : ''}`}>{sub}</div>}
+      {view?.tasks && (
+        <div className="mt-1 space-y-0.5 border-t border-line pt-1 pl-[13px]">
+          {view.tasks.map((t) => (
+            <div key={t.id} data-task={t.id} className="flex max-w-[180px] items-center gap-1.5 text-[11.5px] text-mute" title={`${t.id} ${t.title}：${TASK[t.status]?.text ?? t.status}${t.rounds ? `，第 ${t.rounds} 轮` : ''}`}>
+              <span className={`h-[6px] w-[6px] shrink-0 rounded-full ${TASK[t.status]?.dot ?? 'bg-faint'}`} />
+              <span className="shrink-0 font-mono">{t.id}</span>
+              <span className="truncate">{t.title}</span>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

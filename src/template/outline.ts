@@ -17,7 +17,7 @@ export function outlineOf(t: Template): OutlineNode[] {
   };
   const walk = (nodes: NodeSpec[]): OutlineNode[] => nodes.map((n) => {
     if (isLoop(n)) return { type: 'loop', id: n.loop, name: n.name, max: n.max, backTo: n.feedback.to, children: walk(n.stages) };
-    const roles = [n.role, ...(n.roles ?? [])].filter((r): r is string => !!r);
+    const roles = [n.role, ...(n.roles ?? []), n.task_review].filter((r): r is string => !!r);
     return {
       type: 'stage', id: n.id, name: n.name, kind: n.kind, gate: n.gate,
       models: n.kind === 'run' || n.kind === 'deliver' ? 0 : roles.length,
@@ -25,7 +25,7 @@ export function outlineOf(t: Template): OutlineNode[] {
       roles: roles.map(roleLabel),
       roleIds: roles,
       escalate: escalateOf(n.id),
-      note: n.kind === 'run' ? n.command : n.kind === 'parallel' && n.blind !== false ? '匿名' : undefined,
+      note: n.kind === 'run' ? n.command : n.kind === 'parallel' && n.blind !== false ? '匿名' : n.split ? `分头做 · 同时 ${n.parallel ?? 3} 条` : undefined,
     };
   });
   return walk(t.stages);

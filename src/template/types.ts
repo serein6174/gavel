@@ -1,8 +1,8 @@
 // 流程模板的数据结构。模板描述有哪些积木、谁来做、怎么循环；不含任何本机设置。
 import type { Pack } from '../packs/types.ts';
 
-export type Kind = 'chat' | 'parallel' | 'judge' | 'execute' | 'verify' | 'run' | 'deliver';
-export const KINDS: Kind[] = ['chat', 'parallel', 'judge', 'execute', 'verify', 'run', 'deliver'];
+export type Kind = 'chat' | 'parallel' | 'judge' | 'split' | 'execute' | 'verify' | 'run' | 'deliver';
+export const KINDS: Kind[] = ['chat', 'parallel', 'judge', 'split', 'execute', 'verify', 'run', 'deliver'];
 
 // always 每次都等你拍板；on-issue 出状况才叫你；auto 不叫你（到循环上限、超预算、出错时仍然会叫）
 export type Gate = 'always' | 'on-issue' | 'auto';
@@ -29,6 +29,10 @@ export interface StageSpec {
   finalize?: string;
   // 仅 execute：带着待修复问题再跑时用的提示词
   fix?: string;
+  // 仅 execute：按哪块 split 积木拆出的任务清单分头做；每条任务由哪个角色复核；同时做几条（默认 3）
+  split?: string;
+  task_review?: string;
+  parallel?: number;
   output?: { type: string };
   // 仅 judge
   mode?: 'merge';

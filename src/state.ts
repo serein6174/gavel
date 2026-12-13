@@ -125,7 +125,7 @@ export function inputKey(run: RunV2, t: Template, stageId: string, bindings = ru
     inputs.push(`${d}=${h}`);
   }
   const { name: _name, ...spec } = s;
-  const roles = [s.role, ...(s.roles ?? [])].filter(Boolean).map((r) => `${r}=${bindings[r!]}`);
+  const roles = [s.role, ...(s.roles ?? []), s.task_review].filter(Boolean).map((r) => `${r}=${bindings[r!]}`);
   const node = run.nodes[stageId];
   return sha(JSON.stringify({
     spec,

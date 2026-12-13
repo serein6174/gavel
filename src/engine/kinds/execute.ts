@@ -6,6 +6,7 @@ import { attemptDir, nodeOf, outputFile } from '../../state.ts';
 import { checkPage, describeCheck } from '../../page-check.ts';
 import { readFile } from 'node:fs/promises';
 import { agent, ask, decide, editCopy, goBack, humanAttempt, inputVars, nextName, pending, promptText, read, takeEdit, type KindHandler } from '../ctx.ts';
+import { runSubtasks, splitDataOf, STATUS_TEXT, taskListOf } from '../subtasks.ts';
 
 // 修复轮的规矩，不管模板用的是哪份提示词都带上
 const FIX_RULES = `
@@ -21,7 +22,7 @@ const STUCK_RULES = `
 const BLOCKED = /^\s*【需要决定】/;
 
 export const execute: KindHandler = {
-  subtitle: () => '1 个模型：按定稿方案执行',
+  subtitle: (_ctx, stage) => (stage.split ? `按任务清单分头做，同时最多 ${stage.parallel ?? 3} 条，每条单独复核后集成` : '1 个模型：按定稿方案执行'),
 
   async produce(ctx, stage, a) {
     const { run, ws, desk } = ctx;
@@ -32,6 +33,19 @@ export const execute: KindHandler = {
     const before = last ? await read(outputFile(run, last, 'log')) : '';
     const round = (before.match(/^# 第 \d+ 轮/gm)?.length ?? 0) + 1;
     await ws.ensure();
+
+    // 拆分并行：第一次做、接着做、或只重做打回的几条；整体复核退回的问题仍走下面的整体修复
+    const redo = splitDataOf(ctx, stage)?.redo;
+    if (stage.split && (!node.feedback || redo?.length)) {
+      desk.notice(run, 'info', ws.describe());
+      const summary = await runSubtasks(ctx, stage, a, redo?.length ? { only: redo, feedback: node.feedback } : {});
+      const log = join(dir, 'exec-log.md');
+      await writeFile(log, `${before}\n\n# 第 ${round} 轮${redo?.length ? `（重做 ${redo.join('、')}）` : '（拆分并行）'}\n\n${summary}\n`);
+      const patch = join(dir, ctx.pack.types.changeset.file);
+      await writeFile(patch, await ws.diff());
+      a.meta = { changed: (await ws.head()) !== ws.ref.baseSha };
+      return { outputs: { main: { file: patch, hash: await ws.head() }, log } };
+    }
 
     let prompt: string;
     let resume: string | undefined;
@@ -97,9 +111,15 @@ export const execute: KindHandler = {
       // 纯文本的文稿可以由你直接改（docx 这类改不了）；改的是一份草稿，确认后才写回工作区
       const editable = previews.filter((f) => /\.(md|markdown|txt)$/i.test(f));
       const drafts = await Promise.all(editable.map((f) => editCopy(ctx, stage, join(ctx.ws.workPath(), f))));
+      // 拆分并行：列出每条任务的结果，可以只打回其中几条
+      const split = stage.split ? splitDataOf(ctx, stage) : undefined;
+      const tasks = split ? (await taskListOf(ctx, stage)).tasks : [];
+      const taskLine = (t: { id: string; title: string }) => `${t.id} ${t.title}（${STATUS_TEXT[split!.tasks[t.id]?.status ?? 'waiting']}）`;
       const ans = await ask(ctx, stage, {
         title: blocked ? `待确认：${stage.name}无法按要求修复，需要你决定` : `待确认：${stage.name}产出`,
-        summary: blocked ? `${stage.name}没有修改任何内容，原因如下。\n\n${blocked}` : '改动统计：\n' + ((await ctx.ws.diffStat()) || '（无改动）'),
+        summary: blocked ? `${stage.name}没有修改任何内容，原因如下。\n\n${blocked}`
+          : (split ? `任务：\n${tasks.map(taskLine).join('\n')}\n\n` : '') + '改动统计：\n' + ((await ctx.ws.diffStat()) || '（无改动）'),
+        ...(split ? { issues: tasks.map(taskLine) } : {}),
         artifacts: [
           // 写文档时把成稿本身摆在最前面，比看差异舒服
           ...previews.map((f) => ({ kind: 'markdown' as const, label: f, path: join(ctx.ws.workPath(), f) })),
@@ -110,7 +130,8 @@ export const execute: KindHandler = {
         actions: [
           { key: 'y', label: blocked ? `保持现状，交给${nextName(ctx, stage)}` : `交给${nextName(ctx, stage)}` },
           ...editable.map((f, i) => ({ key: `e${i}`, label: editable.length > 1 ? `编辑 ${f}` : '编辑文稿', input: 'edit' as const, editPath: drafts[i] })),
-          { key: 'r', label: blocked ? '给出决定，继续修改' : '附意见，继续修改', input: 'text', inputPrompt: blocked ? `告诉${stage.name}按哪个办法处理` : `给${stage.name}的修改意见` },
+          ...(split ? [{ key: 'k', label: '打回指定任务', input: 'issues' as const, inputPrompt: '给这几条任务主笔的意见（可留空，默认按它们最近一次复核的问题修）' }] : []),
+          { key: 'r', label: blocked ? '给出决定，继续修改' : split ? '附意见，整体修改' : '附意见，继续修改', input: 'text', inputPrompt: blocked ? `告诉${stage.name}按哪个办法处理` : `给${stage.name}的修改意见` },
           { key: 'x', label: '放弃改动，重新实现', danger: true },
         ],
       });
@@ -132,7 +153,19 @@ export const execute: KindHandler = {
         await decide(ctx, stage, 'revise', ans.text);
         return { type: 'redo', feedback: ans.text };
       }
-      if (ans.key === 'x') { await decide(ctx, stage, 'restart'); return { type: 'redo', fresh: true }; }
+      if (ans.key === 'k' && split) {
+        const ids = (ans.issues ?? []).map((x) => x.split(' ')[0]).filter((id) => split.tasks[id]);
+        if (!ids.length) { ctx.desk.notice(ctx.run, 'warn', '未选择要打回的任务'); continue; }
+        split.redo = ids;
+        await decide(ctx, stage, 'send-back-tasks', `${ids.join('、')}${ans.text?.trim() ? `：${ans.text.trim()}` : ''}`);
+        return { type: 'redo', feedback: ans.text?.trim() || `重做 ${ids.join('、')}` };
+      }
+      if (ans.key === 'x') {
+        // 拆分并行的进度一起丢掉，从头做
+        if (split) delete nodeOf(ctx.run, stage.id).data.split;
+        await decide(ctx, stage, 'restart');
+        return { type: 'redo', fresh: true };
+      }
       return goBack(ctx, stage, ans);
     }
   },
@@ -140,6 +173,8 @@ export const execute: KindHandler = {
   async auto(ctx, stage) {
     // 看这一轮有没有改东西，而不是看相对基线的累计改动：修复轮什么都没改也要算状况
     const meta = pending(ctx, stage).meta;
+    const left = stage.split ? Object.entries(splitDataOf(ctx, stage)?.tasks ?? {}).filter(([, s]) => s.status !== 'integrated') : [];
+    if (left.length) return { outcome: { type: 'final' }, issue: `有 ${left.length} 条任务没有做成：${left.map(([id, s]) => `${id}（${STATUS_TEXT[s.status]}）`).join('、')}`, must: true };
     if (meta?.blocked) return { outcome: { type: 'final' }, issue: `${stage.name}认为无法按要求修复，需要你决定`, must: true };
     const unchanged = meta?.changed === false;
     return { outcome: { type: 'final' }, issue: unchanged ? `${stage.name}本轮没有产生任何改动` : undefined };

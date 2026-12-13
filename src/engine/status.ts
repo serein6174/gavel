@@ -1,5 +1,7 @@
 // 给界面和命令行看的运行概况：每块积木现在是什么状态、流程走到哪了。
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import type { TaskList } from '../tasks.ts';
+import type { SplitData } from './subtasks.ts';
 import { join } from 'node:path';
 import type { Artifact } from '../desk.ts';
 import { codePack } from '../packs/code/index.ts';
@@ -26,6 +28,18 @@ export interface StageView {
   gate: StageSpec['gate'];
   status: StageStatus;
   roleModels?: Record<string, string>;
+  // 拆分并行：每条任务和它现在的状态
+  tasks?: { id: string; title: string; status: string; rounds: number }[];
+}
+
+// 拆分并行的每条任务：清单来自拆分那一步的定稿，状态来自执行积木的私有数据
+function subtaskViews(run: RunV2, s: StageSpec): StageView['tasks'] {
+  const a = finalAttempt(run, s.split!);
+  if (!a?.outputs.json) return undefined;
+  let list: TaskList;
+  try { list = JSON.parse(readFileSync(outputFile(run, a, 'json'), 'utf8')); } catch { return undefined; }
+  const data = run.nodes[s.id]?.data.split as SplitData | undefined;
+  return list.tasks.map((t) => ({ id: t.id, title: t.title, status: data?.tasks[t.id]?.status ?? 'waiting', rounds: data?.tasks[t.id]?.rounds ?? 0 }));
 }
 
 export const runTemplate = (run: RunV2): Promise<Template> => loadTemplate(templateDirOf(run.id), codePack);
@@ -34,6 +48,7 @@ function desc(s: StageSpec): string {
   if (s.kind === 'chat') return '你 + 1 个模型';
   if (s.kind === 'deliver') return '由你确认';
   if (s.kind === 'run') return '执行命令';
+  if (s.split) return `分头做，同时 ${s.parallel ?? 3} 条`;
   return `${s.roles?.length ?? 1} 个模型`;
 }
 
@@ -52,7 +67,7 @@ export function stageViews(run: RunV2, t: Template): StageView[] {
       : status === 'running' ? node?.attempts.at(-1) : undefined;
     const reported = blind(s) && status !== 'final' ? undefined : attempt?.reportedModels;
     const roleModels = reported ? { ...(attempt?.roleModels ?? run.roles), ...reported } : attempt?.roleModels;
-    return { id: s.id, name: s.name, kind: s.kind, desc: desc(s), models, human, gate: s.gate, status, roleModels };
+    return { id: s.id, name: s.name, kind: s.kind, desc: desc(s), models, human, gate: s.gate, status, roleModels, ...(s.split ? { tasks: subtaskViews(run, s) } : {}) };
   });
 }
 

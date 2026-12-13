@@ -279,8 +279,17 @@ export async function takeEdit(ctx: Ctx, draft: string): Promise<string | null> 
 
 const backAction = (): Action => ({ key: 'b', label: '回退到之前的步骤', input: 'back' });
 
+// 拆分并行时几条任务可能同时要问人：卡片排队，一次只出一张
+const asking = new Map<string, Promise<unknown>>();
+
 // 出一张决策卡。withBack：带上「回退」动作（前面没有积木时自动省略）
-export async function ask(ctx: Ctx, stage: StageSpec, card: Omit<DecisionCard, 'stage' | 'backTo' | 'stageNames'>, withBack = true): Promise<Answer> {
+export function ask(ctx: Ctx, stage: StageSpec, card: Omit<DecisionCard, 'stage' | 'backTo' | 'stageNames'>, withBack = true): Promise<Answer> {
+  const next = (asking.get(ctx.run.id) ?? Promise.resolve()).then(() => askNow(ctx, stage, card, withBack), () => askNow(ctx, stage, card, withBack));
+  asking.set(ctx.run.id, next.catch(() => undefined));
+  return next;
+}
+
+async function askNow(ctx: Ctx, stage: StageSpec, card: Omit<DecisionCard, 'stage' | 'backTo' | 'stageNames'>, withBack: boolean): Promise<Answer> {
   const all = order(ctx.t);
   const before = all.slice(0, all.findIndex((s) => s.id === stage.id));
   const back = withBack && before.length > 0;

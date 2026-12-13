@@ -1,0 +1,82 @@
+gavel: 1
+name: 拆分并行
+description: 定方向 → 拆成几条任务 → 几个主笔同时做、每条单独复核后集成 → 整体复核。适合一次要改好几处的大需求。
+
+params:
+  request: { type: text, label: 需求 }
+
+roles:
+  ideator:  { default: claude, label: 创意 }
+  splitter: { default: claude, label: 拆分 }
+  author:   { default: claude, label: 主笔 }
+  checker:  { default: codex, label: 任务复核 }
+  reviewer: { default: codex, label: 整体复核 }
+  # 整体复核同一项连续两轮没修好时换它来修；不选模型就是不换人
+  fixer:    { default: "", label: 换人修复, optional: true }
+
+constraints:
+  - { differ: [author, checker], by: model, level: prefer, message: 注意：任务复核与主笔是同一个模型 }
+  - { differ: [author, reviewer], by: model, level: prefer, message: 注意：整体复核与主笔是同一个模型 }
+
+stages:
+  - id: brief
+    name: 创意
+    kind: chat
+    role: ideator
+    access: read
+    inputs: [params.request]
+    system: builtin:brief-system
+    finalize: builtin:brief-finalize
+    output: { type: brief }
+    gate: always
+
+  - id: tasks
+    name: 拆分
+    kind: split
+    role: splitter
+    access: read
+    inputs: [brief]
+    system: builtin:split-system
+    prompt: builtin:split
+    output: { type: tasks }
+    gate: always
+
+  - loop: fix
+    name: 主笔与复核
+    max: 3
+    until: verify.passed
+    feedback: { from: [verify], to: exec, escalate: fixer }
+    on_max: gate
+    stages:
+      - id: exec
+        name: 主笔
+        kind: execute
+        role: author
+        access: write
+        inputs: [brief, tasks]
+        split: tasks
+        task_review: checker
+        parallel: 3
+        system: builtin:execute-system
+        prompt: builtin:execute
+        fix: builtin:fix
+        output: { type: changeset }
+        gate: always
+
+      - id: verify
+        name: 整体复核
+        kind: verify
+        role: reviewer
+        access: read+run
+        inputs: [brief, tasks, exec]
+        system: builtin:verify-system
+        prompt: builtin:verify
+        output: { type: findings }
+        gate: always
+
+  - id: merge
+    name: 合并
+    kind: deliver
+    inputs: [exec]
+    action: merge
+    gate: always
