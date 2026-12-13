@@ -18,7 +18,7 @@ export interface FlowLive {
 // 新建运行时：在图上选模型
 export interface FlowPick {
   roles: Record<string, string>;
-  models: { name: string }[];
+  models: { name: string; label?: string }[];
   onPick: (role: string, model: string) => void;
 }
 
@@ -35,7 +35,10 @@ function StageBox({ n, live, pick }: { n: Stage; live?: FlowLive; pick?: FlowPic
   const clickable = !!live?.onView && n.kind !== 'deliver' && (status === 'final' || status === 'stale' || status === 'awaiting' || isCurrent);
 
   // 谁来做：运行时写模型名，只看模板时写角色名
-  const names = n.roleIds.map((r, i) => live?.roles[r] ?? n.roles[i]);
+  const names = n.roleIds.map((r, i) => {
+    const name = view?.roleModels?.[r] ?? live?.roles[r] ?? n.roles[i];
+    return /^(claude|codex|gemini)$/.test(name) ? `${name} 默认` : name;
+  });
   const who = n.kind === 'run' ? '' : n.kind === 'deliver' ? '你'
     : n.kind === 'chat' ? `你 + ${names[0] ?? ''}`
     : names.join(n.kind === 'parallel' ? ' ∥ ' : '、');
@@ -55,7 +58,8 @@ function StageBox({ n, live, pick }: { n: Stage; live?: FlowLive; pick?: FlowPic
             <span className="relative block">
               <select data-role-select={r} aria-label={n.roles[i]} className="w-full cursor-pointer appearance-none truncate rounded-md border border-line bg-bg py-1 pl-2 pr-6 text-[13px] outline-none hover:border-accent-dim focus:border-ink"
                 value={pick.roles[r] ?? ''} onChange={(e) => pick.onPick(r, e.target.value)}>
-                {pick.models.map((m) => <option key={m.name} value={m.name}>{m.name}</option>)}
+                {pick.roles[r] && !pick.models.some((m) => m.name === pick.roles[r]) && <option value={pick.roles[r]}>{pick.roles[r]}</option>}
+                {pick.models.map((m) => <option key={m.name} value={m.name}>{m.label ?? m.name}</option>)}
               </select>
               <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[10px] text-mute">▾</span>
             </span>
@@ -68,7 +72,8 @@ function StageBox({ n, live, pick }: { n: Stage; live?: FlowLive; pick?: FlowPic
               <select data-role-select={n.escalate.id} aria-label={n.escalate.label} className="w-full cursor-pointer appearance-none truncate rounded-md border border-line bg-bg py-1 pl-2 pr-6 text-[13px] outline-none hover:border-accent-dim focus:border-ink"
                 value={pick.roles[n.escalate.id] ?? ''} onChange={(e) => pick.onPick(n.escalate!.id, e.target.value)}>
                 <option value="">不换人</option>
-                {pick.models.map((m) => <option key={m.name} value={m.name}>{m.name}</option>)}
+                {pick.roles[n.escalate.id] && !pick.models.some((m) => m.name === pick.roles[n.escalate!.id]) && <option value={pick.roles[n.escalate.id]}>{pick.roles[n.escalate.id]}</option>}
+                {pick.models.map((m) => <option key={m.name} value={m.name}>{m.label ?? m.name}</option>)}
               </select>
               <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[10px] text-mute">▾</span>
             </span>

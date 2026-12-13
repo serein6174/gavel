@@ -19,6 +19,8 @@ export interface Attempt {
   // 输出名 → 文件（相对运行目录）和内容哈希
   outputs: Record<string, { file: string; hash: string }>;
   sessionId?: string;
+  roleModels?: Record<string, string>;
+  reportedModels?: Record<string, string>;
   costUsd?: number;
   // 这次尝试自己的备注，如并行积木里哪份产出是哪个角色出的
   meta?: Record<string, unknown>;
@@ -111,7 +113,7 @@ function finalHash(run: RunV2, stageId: string): string | null {
 }
 
 // 输入指纹；有输入还没定稿时返回 null
-export function inputKey(run: RunV2, t: Template, stageId: string): string | null {
+export function inputKey(run: RunV2, t: Template, stageId: string, bindings = run.roles): string | null {
   const s = stageOf(t, stageId);
   const inputs: string[] = [];
   for (const r of s.inputs) {
@@ -123,7 +125,7 @@ export function inputKey(run: RunV2, t: Template, stageId: string): string | nul
     inputs.push(`${d}=${h}`);
   }
   const { name: _name, ...spec } = s;
-  const roles = [s.role, ...(s.roles ?? [])].filter(Boolean).map((r) => `${r}=${run.roles[r!]}`);
+  const roles = [s.role, ...(s.roles ?? [])].filter(Boolean).map((r) => `${r}=${bindings[r!]}`);
   const node = run.nodes[stageId];
   return sha(JSON.stringify({
     spec,
@@ -139,7 +141,7 @@ export function isValid(run: RunV2, t: Template, stageId: string): boolean {
   const a = finalAttempt(run, stageId);
   if (!a) return false;
   if (!depsOf(stageOf(t, stageId)).every((d) => isValid(run, t, d))) return false;
-  return a.key === inputKey(run, t, stageId);
+  return a.key === inputKey(run, t, stageId, a.roleModels);
 }
 
 // 执行顺序里第一块无效的积木；全部有效返回 null
@@ -149,8 +151,7 @@ export function nextStage(run: RunV2, t: Template): StageSpec | null {
 
 // 已经跑完、指纹和现在一致、只差拍板的那次尝试（取最新的）
 export function currentAttempt(run: RunV2, t: Template, stageId: string): Attempt | undefined {
-  const key = inputKey(run, t, stageId);
-  return run.nodes[stageId]?.attempts.findLast((a) => a.status === 'done' && a.key === key);
+  return run.nodes[stageId]?.attempts.findLast((a) => a.status === 'done' && a.key === inputKey(run, t, stageId, a.roleModels));
 }
 
 export async function beginAttempt(run: RunV2, t: Template, stageId: string, by: string): Promise<Attempt> {

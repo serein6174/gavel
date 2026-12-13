@@ -25,6 +25,7 @@ export interface StageView {
   // 这一步什么时候叫你
   gate: StageSpec['gate'];
   status: StageStatus;
+  roleModels?: Record<string, string>;
 }
 
 export const runTemplate = (run: RunV2): Promise<Template> => loadTemplate(templateDirOf(run.id), codePack);
@@ -46,7 +47,12 @@ export function stageViews(run: RunV2, t: Template): StageView[] {
     else if (node?.final !== undefined) status = 'stale';
     const human = s.kind === 'chat' || s.kind === 'deliver';
     const models = s.kind === 'deliver' || s.kind === 'run' ? 0 : (s.roles?.length ?? 1);
-    return { id: s.id, name: s.name, kind: s.kind, desc: desc(s), models, human, gate: s.gate, status };
+    const attempt = status === 'final' ? finalAttempt(run, s.id)
+      : status === 'awaiting' ? currentAttempt(run, t, s.id)
+      : status === 'running' ? node?.attempts.at(-1) : undefined;
+    const reported = blind(s) && status !== 'final' ? undefined : attempt?.reportedModels;
+    const roleModels = reported ? { ...(attempt?.roleModels ?? run.roles), ...reported } : attempt?.roleModels;
+    return { id: s.id, name: s.name, kind: s.kind, desc: desc(s), models, human, gate: s.gate, status, roleModels };
   });
 }
 
@@ -72,7 +78,7 @@ export function stageArtifacts(run: RunV2, t: Template, stageId: string): { arti
       break;
     case 'parallel':
       // 匿名的并行积木，定稿之前不显示是谁出的
-      list = Object.keys(a.outputs).sort().map((k) => md(blind(s) && !isValid(run, t, s.id) ? `${type.label} ${k}` : `${type.label} ${k}（${run.roles[authorOf(s, a, k)]}）`, f(k)));
+      list = Object.keys(a.outputs).sort().map((k) => md(blind(s) && !isValid(run, t, s.id) ? `${type.label} ${k}` : `${type.label} ${k}（${(a.roleModels ?? run.roles)[authorOf(s, a, k)]}）`, f(k)));
       break;
     case 'judge':
       list = [

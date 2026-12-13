@@ -53,7 +53,7 @@ export async function saveSettings(s: Settings) {
 // 只覆盖设置里填了的项，没填就沿用环境
 export function applySettings(s: Settings) {
   if (s.claudePath) commands.claude = s.claudePath;
-  if (s.codexPath) commands.codex = s.codexPath;
+    commands.codex = s.codexPath || 'codex';
   if (s.geminiPath) commands.gemini = s.geminiPath;
   if (s.claudeConfigDir) process.env.CLAUDE_CONFIG_DIR = s.claudeConfigDir;
   registerApiModels(s.apiModels, s.apiProviders, s.cliModels, s.usdCny && s.usdCny > 0 ? s.usdCny : undefined);

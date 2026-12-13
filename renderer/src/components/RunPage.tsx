@@ -6,6 +6,7 @@ import { api } from '../api.ts';
 import { Artifacts, CardPanel, PaneIcon, wantsRoom } from './CardPanel.tsx';
 import { Flow } from './Flow.tsx';
 import { Markdown } from './Markdown.tsx';
+import { RunModels } from './RunModels.tsx';
 
 const clean = (e: any) => String(e?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 const VERB: Record<string, string> = { tool: '', cmd: '$', file: '改', text: '' };
@@ -13,6 +14,9 @@ const VERB: Record<string, string> = { tool: '', cmd: '$', file: '改', text: ''
 export function RunPage({ run }: { run: RunView }) {
   const canResume = run.status === 'paused' || run.status === 'error';
   const current = run.stages.find((s) => s.id === run.stage);
+  const canChangeModels = !!run.editableRoles?.length && (canResume || run.status === 'chat' || (run.status === 'waiting' && current?.status === 'awaiting'));
+  const [editingModels, setEditingModels] = useState(false);
+  useEffect(() => { setEditingModels(false); }, [run.id, canChangeModels]);
   // 主笔动过手之后才有工作区可看
   const hasWorkspace = run.stages.some((s) => s.kind === 'execute' && s.status !== 'pending');
   // 侧栏里在看什么：'card' 是当前这张卡片要看的东西，其余是某一步当时的产出；null 是没开
@@ -69,9 +73,11 @@ export function RunPage({ run }: { run: RunView }) {
         <h1 className="truncate text-sm font-semibold" title={run.request}>{run.request.split('\n')[0] || run.repoName}</h1>
         <span className="shrink-0 whitespace-nowrap text-xs text-mute">{meta}</span>
         <span className="flex-1" />
+        {canChangeModels && <button className="shrink-0 rounded-lg border border-line px-3 py-1 text-[13px] hover:border-accent-dim" onClick={() => setEditingModels(!editingModels)}>更换模型</button>}
         {hasWorkspace && <button className="shrink-0 rounded-lg px-3 py-1 text-[13px] text-mute hover:text-ink" onClick={() => api.openPath(run.worktree).catch(() => {})}>打开工作区</button>}
         {canResume && <button className="shrink-0 rounded-lg bg-accent px-3 py-1 text-[13px] text-bg hover:opacity-85" onClick={() => api.resume(run.id)}>{run.status === 'error' ? '重试本阶段' : '继续'}</button>}
       </header>
+      {editingModels && canChangeModels && <RunModels run={run} onClose={() => setEditingModels(false)} />}
 
       {/* 老版本的主进程还没有给流程结构时先不画 */}
       {run.outline?.length > 0 && (

@@ -162,7 +162,9 @@ cp templates/default/template.yaml ~/.gavel/templates/mine/
 
 ## 走接口的模型
 
-三个订阅命令行（claude、codex、gemini）默认用各自的默认模型。想指定模型，在设置页「订阅（命令行）」里给它填上可选模型（逗号分隔，比如 claude 填 `opus, sonnet`），选模型时就会多出 `claude/opus` 这样的选项；也可以直接写在 `~/.gavel/settings.json` 的 `cliModels` 里。
+新建运行时，Codex 的模型下拉框会读取 CLI 的 App Server 模型目录。可以选一个具体模型，也可以跟随 CLI 默认。刷新失败时仍可在设置的「订阅（命令行）」手动添加模型 ID（例如 Claude 的 `opus, sonnet`），或写入 `~/.gavel/settings.json` 的 `cliModels`。
+
+运行中等待回复、等待确认产出或暂停时，可以从右上角的「更换模型」调整本次运行的角色。已生成的产出保留，后续调用使用新模型。切换到 API 模型时按该服务商的价格计费。
 
 侧栏底部的「订阅额度」显示各个订阅在 5 小时和本周两个窗口里用了多少，鼠标停在上面能看到重置时间。codex 的是实时向它查的（不调用模型，不占额度）；claude 没有可查的命令，数据来自最近一次调用，所以一段时间没用 claude 时数字可能偏旧；gemini 的暂时没有。
 
@@ -213,7 +215,8 @@ gemini 命令行的接法是照官方文档写的，还没有在真实账号上�
 
 代码里和系统相关的地方（起命令、连子进程一起杀、找 `claude` / `codex`、路径判断、密钥保存）都按 Windows 的规则写了分支，但**还没有在 Windows 真机上跑过**，遇到问题请提 issue。已知要注意的：
 
-- `claude`、`codex` 要先装好并登录，在命令提示符里能直接敲出来。它们如果是 npm 装的 `.cmd` 包装也能找到；找不到时在「设置」里填完整路径。
+- 先安装 Codex CLI（见 [官方安装说明](https://developers.openai.com/codex/cli)）。在 Gavel 的新手引导或「设置 → 订阅（命令行）」点击「使用 ChatGPT 登录 Codex」，在系统浏览器完成授权。登录后可在「检测命令」查看认证状态。
+- Gavel 支持直接执行 Windows 原生 CLI 和 npm 安装生成的 `.cmd`。自定义安装位置可以在设置里填写完整路径。Claude CLI 需先自行登录。
 - 模板里的命令交给 `cmd.exe` 执行，所以要写 Windows 能认的命令（`npm test`、`a && b` 可以；`grep` 这类 Unix 命令和 sh 特有的语法不行）。
 - 在界面里填的接口密钥用 Windows 自带的账户凭据保护（DPAPI）加密保存。
 - 命令行用 `node bin/gavel …`，或者 `npm link` 之后直接用 `gavel …`。

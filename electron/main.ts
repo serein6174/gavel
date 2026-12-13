@@ -23,8 +23,9 @@ import { repoRoot } from '../src/git.ts';
 import { addTodo, listTodos, removeTodo, updateTodo } from '../src/todos.ts';
 import type { ApiModelView, ProviderView, RunView, TemplateView, TodoView } from '../src/view.ts';
 import { initWorkspace, inspectWorkspace } from '../src/workspace.ts';
-import { checkEnv, loadLoginEnv } from './env.ts';
+import { checkEnv, loadLoginEnv, loginCodex } from './env.ts';
 import { RunManager } from './run-manager.ts';
+import { codexModels } from './codex-models.ts';
 
 let win: BrowserWindow | undefined;
 // 自动化测试用：不显示窗口、不占 Dock，避免抢焦点
@@ -61,11 +62,17 @@ function guardPath(p: string): string {
 
 ipcMain.handle('runs:list', () => manager.list());
 ipcMain.handle('quota:get', () => quotas());
-ipcMain.handle('models:list', () => modelNames().map((name) => {
-  const m = modelInfo(name);
-  // 接口模型没有价格：花费算不进去，新建时提醒预算管不住它
-  return { name, tools: !!m?.tools, ...(m?.api && m.api.priceIn === undefined ? { unpriced: true } : {}) };
-}));
+ipcMain.handle('models:list', async (_e, refresh?: boolean) => {
+  const catalog = process.env.GAVEL_FAKE_AGENTS ? [] : await codexModels(refresh);
+  const byName = new Map(catalog.map((entry) => [`codex/${entry.model}`, entry]));
+  return [...new Set([...modelNames(), ...byName.keys()])].map((name) => {
+    const m = modelInfo(name);
+    const entry = byName.get(name);
+    const label = m?.cli && !m.model ? `${name}（跟随 CLI 默认）`
+      : entry?.isDefault ? `${name}（Codex 推荐）` : name;
+    return { name, label, tools: !!m?.tools, ...(m?.api && m.api.priceIn === undefined ? { unpriced: true } : {}) };
+  });
+});
 ipcMain.handle('runs:new', async (_e, repo: string, request: string, templateId: string, roles: Record<string, string>, opts?: { params?: Record<string, string>; budgetUsd?: number; pageCheck?: boolean }) => {
   const id = await manager.create(repo, request, templateId, roles, opts);
   // 记住这个模板上次用的模型，下次新建时默认选上
@@ -91,6 +98,7 @@ ipcMain.handle('templates:check', async (_e, templateId: string, roles: Record<s
   return checkBindings(t, resolveRoles(t, roles));
 });
 ipcMain.handle('runs:resume', (_e, id: string) => manager.resume(id));
+ipcMain.handle('runs:changeModels', (_e, id: string, roles: Record<string, string>) => manager.changeModels(id, roles));
 ipcMain.handle('runs:btw', (_e, id: string, question: string) => manager.btw(id, question));
 ipcMain.handle('runs:answer', (_e, id: string, a: Answer) => manager.answer(id, a));
 ipcMain.handle('runs:artifacts', (_e, id: string, stage: string) => manager.stageArtifacts(id, stage));
@@ -263,6 +271,7 @@ ipcMain.handle('env:check', async (_e, ping: boolean) => {
   if (!ping) await loadLoginEnv();
   return checkEnv(ping);
 });
+ipcMain.handle('env:loginCodex', () => loginCodex());
 // 首次打开的引导：走完或跳过后不再自动出现
 ipcMain.handle('onboarding:done', async () => {
   const s = await loadSettings();

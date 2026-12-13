@@ -15,21 +15,27 @@ export const chat: KindHandler = {
     const access = stage.access === 'none' ? 'none' : 'read';
     // 对话记录跟着积木走，不跟着某一次尝试：回去继续聊时接着写
     await mkdir(stageDirOf(ctx, stage), { recursive: true });
-    const log = (who: string, text: string) => appendFile(join(stageDirOf(ctx, stage), 'chat.md'), `\n## ${who}\n\n${text}\n`);
+    const transcript = join(stageDirOf(ctx, stage), 'chat.md');
+    const log = (who: string, text: string) => appendFile(transcript, `\n## ${who}\n\n${text}\n`);
     const system = promptText(ctx, stage.system!);
+    const context = async () => {
+      if (node.session) return system;
+      const history = (await read(transcript).catch(() => '')).trim().slice(-24_000);
+      return history ? `${system}\n\n以下是已记录的对话，请在此基础上继续。\n\n${history}` : system;
+    };
 
     // 第一次进来，把输入当作开场白；之前聊过就接着聊，但上游内容变了要告诉模型
     const vars = await inputVars(ctx, stage);
     const opening = stage.inputs.length === 1 ? vars.input1 : vars.inputs;
     let msg: string | null | undefined;
-    if (!node.session) msg = opening;
+    if (node.data.opening === undefined && !node.session) msg = opening;
     else if (node.data.opening !== undefined && node.data.opening !== opening) msg = `前面的内容有更新，请以这一份为准：\n\n${opening}`;
     else desk.notice(run, 'info', '（继续之前的对话）');
     node.data.opening = opening;
     if (msg) await log('我', msg);
     for (;;) {
       if (msg) {
-        const r = await agent(ctx, stage, a, 'chat', stage.role!, { access, system, prompt: msg, resume: node.session });
+        const r = await agent(ctx, stage, a, 'chat', stage.role!, { access, system: await context(), prompt: msg, resume: node.session });
         node.session = r.sessionId;
         await save(ctx);
         await log('模型', r.text);
@@ -42,7 +48,8 @@ export const chat: KindHandler = {
     }
 
     const r = await agent(ctx, stage, a, 'finalize', stage.role!, {
-      access: 'none', prompt: renderPrompt(promptText(ctx, stage.finalize!), {}), schema: type.schema, resume: node.session,
+      access: 'none', system: node.session ? undefined : await context(),
+      prompt: renderPrompt(promptText(ctx, stage.finalize!), {}), schema: type.schema, resume: node.session,
     });
     const file = join(attemptDir(run.id, stage.id, a.n), type.file);
     await writeFile(file, type.schema && type.render ? type.render(r.structured) : r.text);

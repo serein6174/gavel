@@ -3,6 +3,7 @@ import type { Settings } from '../../../src/settings.ts';
 import type { EnvCheck } from '../../../src/view.ts';
 import { api } from '../api.ts';
 import { Providers } from './Providers.tsx';
+import { CodexLogin } from './CodexLogin.tsx';
 
 const CLIS = [
   { cli: 'claude', path: 'claudePath', example: 'opus, sonnet' },
@@ -30,9 +31,12 @@ export function SettingsPage({ onWelcome }: { onWelcome?: () => void } = {}) {
   };
   const check = async (ping: boolean) => {
     setBusy(ping ? 'ping' : 'check');
-    await api.saveSettings(s);
-    setChecks(await api.checkEnv(ping));
-    setBusy('');
+    try {
+      await api.saveSettings(s);
+      setChecks(await api.checkEnv(ping));
+    } finally {
+      setBusy('');
+    }
   };
 
   const field = 'w-full rounded-md border border-line bg-bg px-3 py-2 font-mono text-sm outline-none focus:border-accent-dim';
@@ -53,7 +57,7 @@ export function SettingsPage({ onWelcome }: { onWelcome?: () => void } = {}) {
         </div>
         <div>
           <b className="font-semibold">订阅（命令行）</b>
-          <p className="mt-1 text-sm text-mute">使用本机已登录的 claude、codex、gemini 命令行。命令路径留空则从 PATH 中查找；可选模型填写后，选择模型时会多出「claude/opus」这样的选项，不填则只使用命令行的默认模型。</p>
+          <p className="mt-1 text-sm text-mute">使用本机已登录的 Claude、Codex 和 Gemini CLI。Codex 模型会从 CLI 自动读取。也可以手动添加模型 ID，例如 claude 的 opus。命令路径留空时自动查找。</p>
         </div>
         {CLIS.map((c) => (
           <div key={c.cli} className="grid grid-cols-2 gap-3">
@@ -68,6 +72,8 @@ export function SettingsPage({ onWelcome }: { onWelcome?: () => void } = {}) {
             </div>
           </div>
         ))}
+        <CodexLogin disabled={!!busy} beforeLogin={() => api.saveSettings(s)} refresh={async () => setChecks(await api.checkEnv(false))} />
+        <p className="text-xs text-mute">需要安装 Codex CLI。安装后可以在这里用 ChatGPT 账号登录，并通过「检测命令」查看认证状态。</p>
         {/* 输入框里不放系统环境里的值当提示，免得看起来像是预先填好的 */}
         {row('claude 的登录信息目录（CLAUDE_CONFIG_DIR）', 'claudeConfigDir', '通常无需填写',
           s.claudeConfigDir ? '当前使用此处填写的目录。' : envDir ? `未填写，当前使用系统环境变量中的：${envDir}` : '未填写，当前使用 claude 默认的 ~/.claude。')}
@@ -86,6 +92,7 @@ export function SettingsPage({ onWelcome }: { onWelcome?: () => void } = {}) {
               <div key={c.agent} className={`rounded-md border p-3 text-sm ${c.error ? 'border-bad/40 bg-bad/10' : 'border-line bg-panel'}`}>
                 <div className="font-medium">{c.error ? '✗' : '✓'} {c.agent} <span className="font-mono text-xs text-mute">{c.path}</span></div>
                 {c.version && <div className="text-xs text-mute">版本：{c.version}</div>}
+                {c.loginStatus && <div className="text-xs text-mute">{c.loginStatus}</div>}
                 {c.ping && <div className="text-xs text-accent">回复：{c.ping}</div>}
                 {c.error && <div className="mt-1 break-words font-mono text-xs text-bad">{c.error}</div>}
               </div>

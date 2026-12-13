@@ -1,6 +1,6 @@
 {
   "name": "gavel",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "private": true,
   "type": "module",
   "description": "多模型协作编程工作流：模型互相比较、交叉审查，你来拍板",

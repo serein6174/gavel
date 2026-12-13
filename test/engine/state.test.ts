@@ -1,19 +1,20 @@
 import './env.ts';
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
-import { writeFile } from 'node:fs/promises';
+import { cp, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { codePack } from '../../src/packs/code/index.ts';
 import { BUILTIN_TEMPLATES } from '../../src/paths.ts';
 import {
   attemptDir, beginAttempt, currentAttempt, depsOf, finalize, finishAttempt, isValid, lockRun, markInterrupted, newRun, nextStage,
-  nodeOf, redo, reopen, saveRun, loadRun, type RunV2,
+  nodeOf, redo, reopen, saveRun, loadRun, templateDirOf, type RunV2,
 } from '../../src/state.ts';
 import { newRunId, runDir } from '../../src/store.ts';
 import { loadTemplate } from '../../src/template/load.ts';
 import type { Template } from '../../src/template/types.ts';
 import { order } from '../../src/template/validate.ts';
+import { RunManager } from '../../electron/run-manager.ts';
 
 const t: Template = await loadTemplate(join(BUILTIN_TEMPLATES, 'default'), codePack);
 
@@ -88,6 +89,31 @@ test('换了复核的模型：只有复核失效', async () => {
   for (let s = nextStage(run, t); s; s = nextStage(run, t)) await produce(run, s.id);
   run.roles.reviewer = 'claude';
   assert.deepEqual(valid(run), ['brief', 'plan', 'review', 'exec', 'merge']);
+});
+
+test('桌面运行换模型：定稿和待确认的结果仍可用，重做使用新绑定', async () => {
+  const run = await fresh();
+  await cp(join(BUILTIN_TEMPLATES, 'default'), templateDirOf(run.id), { recursive: true });
+  await produce(run, 'brief');
+  const plan = await produce(run, 'plan', 'planner_a');
+  nodeOf(run, 'brief').session = 'old-session';
+  nodeOf(run, 'plan').final = undefined;
+  await saveRun(run);
+
+  const manager = new RunManager(() => {});
+  await manager.load();
+  await manager.changeModels(run.id, { ideator: 'gemini', planner_a: 'codex/gpt-test' });
+  const saved = await loadRun(run.id);
+  assert.equal(saved.roles.planner_a, 'codex/gpt-test');
+  assert.equal(saved.nodes.brief.session, undefined);
+  assert.ok(isValid(saved, t, 'brief'));
+  const pending = currentAttempt(saved, t, 'plan');
+  assert.equal(pending?.n, plan.n);
+  assert.equal(pending?.roleModels?.planner_a, 'claude');
+  redo(saved, t, 'plan');
+  assert.equal(currentAttempt(saved, t, 'plan'), undefined);
+  const retried = await beginAttempt(saved, t, 'plan', 'planner_a');
+  assert.notEqual(retried.key, plan.key);
 });
 
 test('重做：指纹变化；跑完未拍板的尝试能被找回', async () => {

@@ -40,12 +40,16 @@ export const execute: KindHandler = {
       // 在上一版基础上修，续接同一会话，保留上下文；上次被打断留下的半成品先清掉
       if (!(await ws.isClean())) await ws.resetTo(await ws.head());
       prompt = renderPrompt(promptText(ctx, stage.fix!), { feedback: node.feedback }) + FIX_RULES + (node.feedback.startsWith('## 连续没有通过的项') ? STUCK_RULES : '');
-      if (node.fixRole) {
+      if (node.fixRole) role = node.fixRole;
+      else resume = node.session;
+      if (!resume) {
         // 换人修：新来的模型没有前面的上下文，把任务的输入一起交给它
-        role = node.fixRole;
-        prompt = `你接手一份别人做到一半的工作：前面的人连续几轮都没能修好下面的问题，现在换你来。当前目录里是他留下的版本，在它的基础上改。\n\n# 这份工作最初的输入\n\n${(await inputVars(ctx, stage)).inputs ?? ''}\n\n# 要你做的\n\n${prompt}`;
-        desk.notice(run, 'info', `同一项连续未通过，这一轮换「${ctx.t.roles[role]?.label ?? role}」（${run.roles[role]}）来修`);
-      } else resume = node.session;
+        const handoff = node.fixRole
+          ? '你接手一份别人做到一半的工作：前面的人连续几轮都没能修好下面的问题，现在换你来。当前目录里是他留下的版本，在它的基础上改。'
+          : '请在当前工作区的版本上继续修改。';
+        prompt = `${handoff}\n\n# 这份工作最初的输入\n\n${(await inputVars(ctx, stage)).inputs ?? ''}\n\n# 要你做的\n\n${prompt}`;
+        if (node.fixRole) desk.notice(run, 'info', `同一项连续未通过，这一轮换「${ctx.t.roles[role]?.label ?? role}」（${run.roles[role]}）来修`);
+      }
     } else {
       await ws.resetTo(ws.ref.baseSha);
       prompt = renderPrompt(promptText(ctx, stage.prompt!), await inputVars(ctx, stage));

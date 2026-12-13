@@ -44,6 +44,7 @@ export interface AgentCall {
 
 export interface AgentResult {
   text: string;
+  reportedModel?: string;
   structured?: any;
   sessionId?: string;
   costUsd?: number;
@@ -165,11 +166,14 @@ async function callClaude(c: AgentCall): Promise<AgentResult> {
 
   let result: any;
   let sessionId: string | undefined;
+  let reportedModel: string | undefined;
   const { code, stderr } = await runLines(commands.claude, args, c.cwd, prompt, c.logFile, (line) => {
     let ev: any;
     try { ev = JSON.parse(line); } catch { return; }
     if (ev.session_id) sessionId = ev.session_id;
+    if (ev.type === 'system' && ev.subtype === 'init' && typeof ev.model === 'string') reportedModel = ev.model;
     if (ev.type === 'assistant') {
+      if (typeof ev.message?.model === 'string' && !ev.message.model.startsWith('<')) reportedModel = ev.message.model;
       for (const b of ev.message?.content ?? []) {
         if (b.type === 'tool_use' && b.name !== 'StructuredOutput') c.onEvent?.('tool', `${b.name} ${short(rel(b.input?.file_path ?? b.input?.pattern ?? b.input?.command ?? b.input), 80)}`);
         else if (b.type === 'text' && b.text.trim()) c.onEvent?.('text', short(b.text, 300));
@@ -179,7 +183,7 @@ async function callClaude(c: AgentCall): Promise<AgentResult> {
   });
   if (!result) throw new Error(`claude 异常退出（${code}）：${short(stderr, 500)}`);
   if (result.is_error) throw new Error(`claude 报错：${short(result.result, 500)}`);
-  return { text: result.result ?? '', structured: result.structured_output, sessionId, costUsd: await costOfCall(sessionId, !!c.resume, result.total_cost_usd) };
+  return { text: result.result ?? '', structured: result.structured_output, sessionId, reportedModel, costUsd: await costOfCall(sessionId, !!c.resume, result.total_cost_usd) };
 }
 
 async function callCodex(c: AgentCall): Promise<AgentResult> {
@@ -256,11 +260,15 @@ async function callGemini(c: AgentCall): Promise<AgentResult> {
   let sessionId = c.resume;
   let text = '';
   let done: any;
+  let reportedModel: string | undefined;
   let failure: string | undefined;
   const { code, stderr } = await runLines(commands.gemini, args, c.cwd, parts.join(''), c.logFile, (line) => {
     let ev: any;
     try { ev = JSON.parse(line); } catch { return; }
-    if (ev.type === 'init') sessionId = ev.session_id ?? sessionId;
+    if (ev.type === 'init') {
+      sessionId = ev.session_id ?? sessionId;
+      if (typeof ev.model === 'string') reportedModel = ev.model;
+    }
     else if (ev.type === 'message' && ev.role === 'assistant') text = ev.delta ? text + (ev.content ?? '') : (ev.content ?? '');
     else if (ev.type === 'tool_use') {
       // 调工具之前说的话是过程，不算最终回复
@@ -273,5 +281,5 @@ async function callGemini(c: AgentCall): Promise<AgentResult> {
   });
   if (done?.status === 'error') throw new Error(`gemini 报错：${short(done.error?.message ?? failure ?? '', 500)}`);
   if (!done) throw new Error(code === 41 ? 'gemini 还没有登录：请先在终端里运行一次 gemini 并完成登录' : `gemini 异常退出（${code}）：${short(failure ?? stderr, 500)}`);
-  return { text, structured: c.schema ? parseJsonReply(text) : undefined, sessionId };
+  return { text, structured: c.schema ? parseJsonReply(text) : undefined, sessionId, reportedModel };
 }

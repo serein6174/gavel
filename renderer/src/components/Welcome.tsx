@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import type { EnvCheck, ProviderView } from '../../../src/view.ts';
 import { api } from '../api.ts';
 import { Providers } from './Providers.tsx';
+import { CodexLogin } from './CodexLogin.tsx';
 
 const CLIS: Record<string, { who: string; install: string; login: string }> = {
   claude: { who: 'Claude Pro / Max 订阅', install: 'npm install -g @anthropic-ai/claude-code', login: 'claude' },
@@ -64,6 +65,8 @@ export function Welcome({ onDone }: { onDone: () => void }) {
                     </div>
                   )}
                   {c.error && !missing && <div className="mt-1 break-words font-mono text-xs text-bad">{c.error}</div>}
+                  {c.loginStatus && <div className="mt-1 text-xs text-mute">{c.loginStatus}</div>}
+                  {c.agent === 'codex' && c.version && <CodexLogin disabled={!!busy} refresh={() => check(false)} />}
                 </div>
               );
             })}

@@ -2,9 +2,8 @@
 // codex 可以随时向它自己的 app-server 查（不调用模型，不花额度）；claude 没有可查的命令，只能在每次调用时从它的输出里顺带记下来。
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { commands } from './agents.ts';
+import { codexRequest } from './codex-server.ts';
 import type { CliName } from './models.ts';
-import { spawnTool, killTree } from './platform.ts';
 import { HOME } from './store.ts';
 
 export interface QuotaWindow {
@@ -58,34 +57,14 @@ export function noteClaudeRateLimit(info: any) {
 }
 
 // 向 codex 的 app-server 问一次额度
-export function readCodexQuota(timeoutMs = 15000): Promise<Quota> {
-  return new Promise((resolve, reject) => {
-    const p = spawnTool(commands.codex, ['app-server'], { stdio: ['pipe', 'pipe', 'ignore'] });
-    const send = (o: object) => p.stdin!.write(JSON.stringify(o) + '\n');
-    const finish = (fn: () => void) => { clearTimeout(timer); killTree(p); fn(); };
-    const timer = setTimeout(() => finish(() => reject(new Error('codex 没有在时限内返回额度'))), timeoutMs);
-    let buf = '';
-    p.on('error', (e) => finish(() => reject(e)));
-    p.stdout!.on('data', (d: Buffer) => {
-      buf += d.toString();
-      let i;
-      while ((i = buf.indexOf('\n')) >= 0) {
-        let m: any;
-        try { m = JSON.parse(buf.slice(0, i)); } catch { m = null; }
-        buf = buf.slice(i + 1);
-        if (m?.id === 1) { send({ method: 'initialized' }); send({ id: 2, method: 'account/rateLimits/read' }); }
-        if (m?.id !== 2) continue;
-        if (m.error) return finish(() => reject(new Error(String(m.error.message ?? '查询额度失败'))));
-        const r = m.result?.rateLimits ?? {};
-        const windows = [r.primary, r.secondary].filter((x: any) => x && typeof x.usedPercent === 'number')
-          .map((x: any): QuotaWindow => ({ minutes: x.windowDurationMins ?? 0, usedPercent: Math.round(x.usedPercent), resetsAt: seconds(x.resetsAt) }));
-        return finish(() => resolve({ cli: 'codex', plan: r.planType ?? undefined, windows, limited: !!r.rateLimitReachedType || undefined, at: Date.now() }));
-      }
-    });
-    send({ id: 1, method: 'initialize', params: { clientInfo: { name: 'gavel', title: 'Gavel', version: '1' } } });
-  });
+export async function readCodexQuota(timeoutMs = 15000): Promise<Quota> {
+  type Window = { windowDurationMins?: number; usedPercent: number; resetsAt?: number };
+  const result = await codexRequest<{ rateLimits?: { primary?: Window; secondary?: Window; planType?: string; rateLimitReachedType?: string } }>('account/rateLimits/read', undefined, timeoutMs);
+  const r = result?.rateLimits ?? {};
+  const windows = [r.primary, r.secondary].filter((x): x is Window => typeof x?.usedPercent === 'number')
+    .map((x) => ({ minutes: x.windowDurationMins ?? 0, usedPercent: Math.round(x.usedPercent), resetsAt: seconds(x.resetsAt) }));
+  return { cli: 'codex', plan: r.planType ?? undefined, windows, limited: !!r.rateLimitReachedType || undefined, at: Date.now() };
 }
-
 let refreshing: Promise<void> | undefined;
 // 现在知道的额度。codex 的超过一分钟就重新查一次；查不到（没装、没登录、用的是接口密钥）就沿用上次的
 export async function quotas(): Promise<Quota[]> {

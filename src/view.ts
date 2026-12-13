@@ -44,6 +44,7 @@ export interface RunView {
   budgetUsd?: number;
   // 角色 → 模型
   roles: Record<string, string>;
+  editableRoles?: { id: string; label: string; optional?: boolean }[];
   // git：在仓库的工作区里干活，交付是合并；folder：在文件夹的副本里干活，交付是放回文件夹
   workspaceKind: 'git' | 'folder';
   branch: string;
@@ -119,6 +120,7 @@ export interface EnvCheck {
   agent: CliKind;
   path: string;
   version?: string;
+  loginStatus?: string;
   ping?: string;
   error?: string;
 }
@@ -136,7 +138,7 @@ export interface GavelApi {
   checkRoles(templateId: string, roles: Record<string, string>): Promise<{ errors: string[]; warnings: string[] }>;
   newRun(repo: string, request: string, templateId: string, roles: Record<string, string>, opts?: { params?: Record<string, string>; budgetUsd?: number; pageCheck?: boolean }): Promise<string>;
   // 可以绑到角色上的模型：两个命令行代理，加上设置里登记的接口模型
-  listModels(): Promise<{ name: string; tools: boolean; unpriced?: boolean }[]>;
+  listModels(refresh?: boolean): Promise<{ name: string; label?: string; tools: boolean; unpriced?: boolean }[]>;
   // 各个订阅现在的额度用量
   quotas(): Promise<import('./quota.ts').Quota[]>;
   // API 服务商：一个地址一把密钥，下面挂多个模型
@@ -155,6 +157,7 @@ export interface GavelApi {
   removeApiModel(name: string): Promise<void>;
   testApiModel(name: string): Promise<string>;
   resume(id: string): Promise<void>;
+  changeRunModels(id: string, roles: Record<string, string>): Promise<void>;
   // 顺便问一句。回答会出现在这次运行的 btw 里
   btw(id: string, question: string): Promise<void>;
   listTodos(): Promise<TodoView[]>;
@@ -177,6 +180,7 @@ export interface GavelApi {
   getSettings(): Promise<Settings & { env: { claudeConfigDir?: string } }>;
   saveSettings(s: Settings): Promise<void>;
   checkEnv(ping: boolean): Promise<EnvCheck[]>;
+  loginCodex(): Promise<string | undefined>;
   // 首次打开的引导走完或跳过了，之后不再自动出现
   finishOnboarding(): Promise<void>;
   stageArtifacts(id: string, stage: string): Promise<StageArtifacts>;

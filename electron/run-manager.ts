@@ -5,10 +5,10 @@ import { basename, isAbsolute, join, relative } from 'node:path';
 import type { Answer, CardStage, DecisionCard, Desk, NoticeLevel, ProgressEvent } from '../src/desk.ts';
 import { createRun, drive } from '../src/engine/driver.ts';
 import { currentStage, runTemplate, stageArtifacts, stageViews } from '../src/engine/status.ts';
-import { listRuns, loadRun, noteUnpriced, type RunV2 } from '../src/state.ts';
+import { currentAttempt, listRuns, loadRun, lockRun, noteUnpriced, saveRun, type RunV2 } from '../src/state.ts';
 import { runDir } from '../src/store.ts';
 import type { Template } from '../src/template/types.ts';
-import { order } from '../src/template/validate.ts';
+import { checkBindings, order } from '../src/template/validate.ts';
 import { outlineOf } from '../src/template/outline.ts';
 import type { BtwMsg, ChatMsg, Notice, RunStatus, RunView, StageArtifacts } from '../src/view.ts';
 import { callAgent } from '../src/agents.ts';
@@ -45,6 +45,7 @@ export class RunManager {
   private runs = new Map<string, Live>();
   private broken = new Map<string, string>();
   private timers = new Map<string, NodeJS.Timeout>();
+  private changingModels = new Set<string>();
   private emit: (v: RunView) => void;
   onWaitingChange?: (waiting: RunView[]) => void;
 
@@ -86,6 +87,7 @@ export class RunManager {
       stage: currentStage(s, l.t)?.id ?? 'done', stages: stageViews(s, l.t), outline: outlineOf(l.t), btw: l.btw, templateName: l.t.name, status: l.status,
       card: l.card, chat: l.chat, log: l.log, notices: l.notices, error: l.error, costUsd: s.costUsd, costApiUsd: s.costApiUsd ?? 0, unpricedModels: s.unpricedModels ?? [], budgetUsd: s.budgetUsd,
       roles: s.roles, workspaceKind: w.kind, branch: w.branch, worktree: w.path, baseSha: w.baseSha,
+      editableRoles: Object.entries(l.t.roles).map(([id, role]) => ({ id, label: role.label ?? id, optional: role.optional })),
       merged: s.decisions.some((d) => d.action === 'merged'),
     };
   }
@@ -118,10 +120,60 @@ export class RunManager {
   async resume(id: string) {
     const l = this.runs.get(id);
     if (!l) throw new Error(`找不到运行 ${id}`);
-    if (l.active) return;
+    if (l.active || this.changingModels.has(id)) return;
     // 命令行可能改过进度，从磁盘重新读
-    l.state = await loadRun(id);
+    const state = await loadRun(id);
+    if (l.active || this.changingModels.has(id)) return;
+    l.state = state;
     this.start(id);
+  }
+
+  async changeModels(id: string, updates: Record<string, string>) {
+    const live = this.runs.get(id);
+    const stage = live && currentStage(live.state, live.t);
+    const safeGate = live && stage && live.status === 'waiting' && currentAttempt(live.state, live.t, stage.id);
+    if (!live || !stage || (live.active && !safeGate && live.status !== 'chat') || this.changingModels.has(id)) {
+      throw new Error('请在等待回复、确认或运行暂停时切换模型');
+    }
+    this.changingModels.add(id);
+    let release: (() => Promise<void>) | undefined;
+    try {
+      if (!live.active) {
+        release = await lockRun(id);
+        live.state = await loadRun(id);
+      }
+      const run = live.state;
+      if (run.done) throw new Error('这次运行已完成');
+      const before = run.roles;
+      const next = { ...before, ...updates };
+      const { errors } = checkBindings(live.t, next);
+      if (errors.length) throw new Error(errors.join('\n'));
+      const changed = Object.keys(next).filter((role) => next[role] !== before[role]);
+      if (!changed.length) return;
+
+      const attempts = Object.values(run.nodes).flatMap((node) => node.attempts).filter((attempt) => !attempt.roleModels);
+      const sessions = order(live.t).filter((step) => step.role && changed.includes(step.role))
+        .map((step) => run.nodes[step.id]).filter((node) => node?.session)
+        .map((node) => ({ node, session: node.session }));
+      for (const attempt of attempts) attempt.roleModels = before;
+      for (const { node } of sessions) node.session = undefined;
+      run.roles = next;
+      run.decisions.push({
+        at: new Date().toISOString(), stage: currentStage(run, live.t)?.id ?? stage.id, action: 'change-models',
+        note: changed.map((role) => `${role}: ${before[role]} → ${next[role]}`).join(', '),
+      });
+      try { await saveRun(run); } catch (error) {
+        run.roles = before;
+        run.decisions.pop();
+        for (const attempt of attempts) delete attempt.roleModels;
+        for (const { node, session } of sessions) node.session = session;
+        throw error;
+      }
+      if (changed.includes(Object.keys(live.t.roles)[0])) live.btwSession = undefined;
+      this.push(id, true);
+    } finally {
+      try { await release?.(); } finally { this.changingModels.delete(id); }
+    }
   }
 
   // 顺便问一句：另起一个只读的会话来答，不碰正在干活的那个模型，也不改这次运行的任何产出
@@ -163,7 +215,7 @@ ${s.params.request ?? ''}
 ${parts.join('\n\n') || '（还没有产出）'}`;
       }
       const r = await callAgent({ agent: model, cwd: s.workspace.repo, access: 'read', system, prompt: msg.q, resume: l.btwSession });
-      l.btwSession = r.sessionId;
+      if (s.roles[Object.keys(t.roles)[0]] === model) l.btwSession = r.sessionId;
       msg.a = r.text.trim() || '（没有回答）';
       s.costUsd += r.costUsd ?? 0;
       if (modelInfo(model)?.api) s.costApiUsd = (s.costApiUsd ?? 0) + (r.costUsd ?? 0);
@@ -197,6 +249,7 @@ ${parts.join('\n\n') || '（还没有产出）'}`;
   }
 
   answer(id: string, a: Answer) {
+    if (this.changingModels.has(id)) throw new Error('正在保存模型选择，请稍后再确认');
     const l = this.runs.get(id);
     if (!l?.answer) throw new Error('该运行当前没有待确认的事项');
     const resolve = l.answer;
@@ -208,6 +261,7 @@ ${parts.join('\n\n') || '（还没有产出）'}`;
   }
 
   chat(id: string, text: string | null) {
+    if (this.changingModels.has(id)) throw new Error('正在保存模型选择，请稍后再发送');
     const l = this.runs.get(id);
     if (!l?.chatReply) throw new Error('该运行当前未在等待回复');
     const resolve = l.chatReply;

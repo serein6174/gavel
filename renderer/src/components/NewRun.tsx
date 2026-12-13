@@ -14,6 +14,7 @@ export function NewRun({ onCreated, onManage }: { onCreated: (id: string) => voi
   // 每个模板各记各的选择，来回切换不丢
   const [picked, setPicked] = useState<Record<string, Record<string, string>>>({});
   const [models, setModels] = useState<{ name: string; tools: boolean; unpriced?: boolean }[]>([{ name: 'claude', tools: true }, { name: 'codex', tools: true }]);
+  const [refreshingModels, setRefreshingModels] = useState(false);
   const [params, setParams] = useState<Record<string, Record<string, string>>>({});
   const [budget, setBudget] = useState<Record<string, string>>({});
   const [check, setCheck] = useState<{ errors: string[]; warnings: string[] }>({ errors: [], warnings: [] });
@@ -106,7 +107,15 @@ export function NewRun({ onCreated, onManage }: { onCreated: (id: string) => voi
             <div className="relative left-1/2 mt-2.5 w-[min(1060px,calc(100vw-300px))] -translate-x-1/2 rounded-xl bg-panel2 px-5 pb-3 pt-5">
               <Flow outline={template.outline ?? []} tone="soft" pick={{ roles, models, onPick: (r, m) => setPicked({ ...picked, [templateId]: { ...picked[templateId], [r]: m } }) }} />
             </div>
-            <p className="mt-1.5 text-xs text-mute">在图上为每一步选择模型。</p>
+            <div className="mt-1.5 flex items-center justify-between gap-2 text-xs text-mute">
+              <span>为每一步选择具体模型，或跟随 CLI 默认。</span>
+              <button type="button" disabled={refreshingModels} className="shrink-0 hover:text-ink disabled:opacity-50" onClick={async () => {
+                setRefreshingModels(true);
+                try { setModels(await api.listModels(true)); }
+                catch (e) { setError(clean(e)); }
+                finally { setRefreshingModels(false); }
+              }}>{refreshingModels ? '刷新中…' : '刷新模型列表'}</button>
+            </div>
             {check.errors.map((x) => <p key={x} className="mt-2 text-xs text-bad">{x}</p>)}
             {check.warnings.map((x) => <p key={x} className="mt-2 text-xs text-warn">{x}</p>)}
 

@@ -34,6 +34,7 @@ export const CLI_NAMES = ['claude', 'codex', 'gemini'] as const;
 export type CliName = (typeof CLI_NAMES)[number];
 // 每个命令行代理下面额外可选的模型：选模型时叫「命令行/模型」，比如 claude/opus
 export type CliModels = Partial<Record<CliName, string[]>>;
+export const isCliModelId = (id: unknown): id is string => typeof id === 'string' && /^[\w.:\-\[\]]{1,80}$/.test(id);
 
 const BUILTIN: ModelInfo[] = [
   { name: 'claude', vendor: 'anthropic', tools: true, cli: 'claude' },
@@ -47,7 +48,7 @@ export function cleanCliModels(raw: unknown): CliModels {
   for (const cli of CLI_NAMES) {
     const list = (raw as any)?.[cli];
     if (!Array.isArray(list)) continue;
-    const ids = [...new Set(list.map((x) => String(x).trim()).filter((x) => /^[\w.:\-\[\]]{1,80}$/.test(x)))].slice(0, 20);
+    const ids = [...new Set(list.map((x) => String(x).trim()).filter(isCliModelId))].slice(0, 20);
     if (ids.length) out[cli] = ids;
   }
   return out;
@@ -104,7 +105,13 @@ export function registerApiModels(list: ApiModel[] = [], providers: ApiProvider[
   }
 }
 
-export const modelInfo = (name: string) => models.get(name);
+export function modelInfo(name: string): ModelInfo | undefined {
+  const known = models.get(name);
+  if (known) return known;
+  const id = name?.startsWith('codex/') ? name.slice('codex/'.length) : undefined;
+  // 已保存的 Codex 选择在目录查询失败或重启时仍可交给 CLI 验证。
+  if (isCliModelId(id)) return { ...BUILTIN[1], name, model: id };
+}
 export const modelNames = () => [...models.keys()];
 
 // 登记、修改一个接口模型时的检查。返回整理好的条目；有问题就抛出说得清的错误

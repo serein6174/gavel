@@ -29,10 +29,13 @@ export function killTree(child: ChildProcess) {
 // Windows 上按 PATH 和 PATHEXT 找到命令实际对应的文件（claude.exe、codex.cmd……）。找不到就原样返回
 export function resolveOnWindows(cmd: string, env: NodeJS.ProcessEnv = process.env): string {
   const exts = ['', ...(env.PATHEXT ?? '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean)];
-  const dirs = isAbsolute(cmd) || /[\\/]/.test(cmd) ? [''] : (env.PATH ?? env.Path ?? '').split(delimiter).filter(Boolean);
+  const explicit = isAbsolute(cmd) || /[\\/]/.test(cmd);
+  const dirs = explicit ? [''] : (env.PATH ?? env.Path ?? '').split(delimiter).filter(Boolean);
+  // 从开始菜单启动的进程可能仍然继承安装 CLI 前的 PATH。
+  if (!explicit && isWin && env.APPDATA) dirs.push(join(env.APPDATA, 'npm'));
   for (const dir of dirs) {
     for (const ext of exts) {
-      const full = dir ? join(dir, cmd + ext) : cmd + ext;
+      const full = dir ? join(dir.replace(/^"(.*)"$/, '$1'), cmd + ext) : cmd + ext;
       // 不带扩展名的同名文件在 Windows 上不能直接执行（npm 会放一个给 sh 用的），跳过
       if ((ext || extname(cmd)) && existsSync(full)) return full;
     }
@@ -42,11 +45,10 @@ export function resolveOnWindows(cmd: string, env: NodeJS.ProcessEnv = process.e
 
 // 批处理（.cmd、.bat）不能直接起，得经过 cmd.exe，参数要按它的规则转义
 const META = /([()\][%!^"`<>&|;, *?])/g;
-function escapeArg(arg: string): string {
+function escapeArg(arg: string, doubleEscape: boolean): string {
   let a = arg.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\*)$/, '$1$1');
   a = `"${a}"`.replace(META, '^$1');
-  // 批处理里参数会被再解析一遍，所以转义两次
-  return a.replace(META, '^$1');
+  return doubleEscape ? a.replace(META, '^$1') : a;
 }
 
 export const isBatch = (file: string) => /\.(cmd|bat)$/i.test(file);
@@ -56,8 +58,14 @@ export function spawnTool(cmd: string, args: string[], opts: SpawnOptions): Chil
   if (!isWin) return spawn(cmd, args, opts);
   const file = resolveOnWindows(cmd);
   if (!isBatch(file)) return spawn(file, args, { ...opts, windowsHide: true });
-  const line = [file.replace(META, '^$1'), ...args.map(escapeArg)].join(' ');
-  return spawn(process.env.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', `"${line}"`], { ...opts, windowsVerbatimArguments: true, windowsHide: true });
+  // npm 项目内的 shim 还会用 endLocal 后的命令重新解析参数。
+  const doubleEscape = /[\\/]node_modules[\\/]\.bin[\\/]/i.test(file);
+  const line = ['"%GAVEL_BATCH_ENTRY%"', ...args.map((arg) => escapeArg(arg, doubleEscape))].join(' ');
+  // 路径通过变量展开，支持带空格、括号或百分号的安装目录。
+  const env = { ...(opts.env ?? process.env), GAVEL_BATCH_ENTRY: file };
+  return spawn(process.env.ComSpec ?? 'cmd.exe', ['/d', '/v:off', '/s', '/c', `"${line}"`], {
+    ...opts, env, windowsVerbatimArguments: true, windowsHide: true,
+  });
 }
 
 // 经过 cmd.exe 的参数里不能有换行（会被截断）。调用方据此决定把长文本改走标准输入

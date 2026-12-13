@@ -111,6 +111,7 @@ export async function agent(
   const runner = modelInfo(model)?.api && rest.access === 'write' ? await commandRunner(ctx, stage, cwd) : undefined;
   try {
     const r = await callAgent({ ...rest, ...runner, browser, agent: model, cwd, logFile: join(attemptDir(ctx.run.id, stage.id, a.n), `${label}.jsonl`), onEvent: ev });
+    if (r.reportedModel) (a.reportedModels ??= {})[role] = r.reportedModel;
     await charge(r.costUsd ?? 0, r.unpriced);
     return r;
   } catch (e: any) {
@@ -248,6 +249,11 @@ export async function humanAttempt(ctx: Ctx, stage: StageSpec, base: Attempt, ch
     outputs[name] = change.hashes?.[name] ? { file: to, hash: change.hashes[name] } : change.set && name in change.set ? to : { file: to, hash: o.hash };
   }
   a.meta = base.meta;
+  if (base.roleModels) {
+    a.roleModels = base.roleModels;
+    a.key = base.key;
+  }
+  if (base.reportedModels) a.reportedModels = base.reportedModels;
   await finishAttempt(ctx.run, stage.id, a.n, outputs);
   await save(ctx);
   return a;
