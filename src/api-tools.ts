@@ -85,7 +85,7 @@ export const RUN_TOOL = {
   type: 'function',
   function: {
     name: 'run_command',
-    description: '在当前工作目录里执行一条 shell 命令（跑测试、检查、构建等），返回退出码和输出的末尾。',
+    description: '在当前工作目录里执行一条 shell 命令（跑测试、检查、构建等），返回退出码和输出的末尾。只跑不带界面的命令：不要启动浏览器、模拟器或任何图形界面程序（包括 Playwright、Puppeteer 这类会拉起浏览器的工具），它们会在用户的屏幕上弹窗。',
     parameters: {
       type: 'object',
       properties: { command: { type: 'string', description: '要执行的命令' }, timeout_sec: { type: 'integer', description: '最多跑多少秒，默认 300' } },
