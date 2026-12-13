@@ -1,0 +1,14 @@
+{
+  "id": "s1",
+  "template": "default",
+  "repo": "/Users/serein/Demo/ledger",
+  "request": "做一个个人记账的网页小应用：能记一笔支出（金额、分类、日期、备注），能看到账单列表和各分类的合计。纯前端，数据存在浏览器本地，界面简洁好看。",
+  "roles": { "ideator": "claude/sonnet", "planner_a": "claude/sonnet", "planner_b": "MiniMax/MiniMax-M4", "judge": "qwen4-max", "author": "deepseek-v4.1-flash", "reviewer": "codex", "fixer": "claude/sonnet" },
+  "chat": [
+    "只做支出，不做收入。分类先固定六个：餐饮、交通、购物、居住、娱乐、其他。不要任何依赖和构建步骤，index.html 直接打开就能用；计算逻辑放在单独的 js 文件里，用 node --test 写测试。",
+    "可以，就按这个来。界面用浅色，留白多一点，手机上也能看。"
+  ],
+  "budgetUsd": 10,
+  "maxSendBacks": 3,
+  "maxMinutes": 80
+}
