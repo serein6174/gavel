@@ -1,3 +1,4 @@
+import { modelInfo } from '../src/models.ts';
 // 管理所有运行：每个运行一个 GuiDesk，决策卡和对话输入挂起等待界面回答。
 import { readFile } from 'node:fs/promises';
 import { basename, isAbsolute, join, relative } from 'node:path';
@@ -74,7 +75,7 @@ export class RunManager {
     if (err !== undefined) {
       return {
         id, repo: '', repoName: '无法读取', request: err.split('\n')[0], stage: 'done', stages: [], outline: [], btw: [], templateName: '', status: 'error',
-        chat: [], log: [], notices: [], error: err, costUsd: 0, roles: {}, workspaceKind: 'git', branch: '', worktree: '', baseSha: '', merged: false,
+        chat: [], log: [], notices: [], error: err, costUsd: 0, costApiUsd: 0, roles: {}, workspaceKind: 'git', branch: '', worktree: '', baseSha: '', merged: false,
       };
     }
     const l = this.runs.get(id)!;
@@ -83,7 +84,7 @@ export class RunManager {
     return {
       id: s.id, repo: w.repo, repoName: basename(w.repo), request: s.params.request ?? '',
       stage: currentStage(s, l.t)?.id ?? 'done', stages: stageViews(s, l.t), outline: outlineOf(l.t), btw: l.btw, templateName: l.t.name, status: l.status,
-      card: l.card, chat: l.chat, log: l.log, notices: l.notices, error: l.error, costUsd: s.costUsd, budgetUsd: s.budgetUsd,
+      card: l.card, chat: l.chat, log: l.log, notices: l.notices, error: l.error, costUsd: s.costUsd, costApiUsd: s.costApiUsd ?? 0, budgetUsd: s.budgetUsd,
       roles: s.roles, workspaceKind: w.kind, branch: w.branch, worktree: w.path, baseSha: w.baseSha,
       merged: s.decisions.some((d) => d.action === 'merged'),
     };
@@ -165,6 +166,7 @@ ${parts.join('\n\n') || '（还没有产出）'}`;
       l.btwSession = r.sessionId;
       msg.a = r.text.trim() || '（没有回答）';
       s.costUsd += r.costUsd ?? 0;
+      if (modelInfo(model)?.api) s.costApiUsd = (s.costApiUsd ?? 0) + (r.costUsd ?? 0);
     } catch (e: any) {
       msg.error = e?.message ?? String(e);
     }

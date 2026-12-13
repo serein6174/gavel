@@ -36,6 +36,8 @@ export interface RunView {
   notices: Notice[];
   error?: string;
   costUsd: number;
+  // 其中接口调用实际花的；costUsd 减去它是订阅的折算值
+  costApiUsd: number;
   // 花费上限，没有就不限
   budgetUsd?: number;
   // 角色 → 模型

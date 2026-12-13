@@ -58,6 +58,8 @@ export interface RunV2 {
   loops: Record<string, { iter: number }>;
   done: boolean;
   costUsd: number;
+  // 其中走接口的模型花的（真金白银）；剩下的是订阅命令行按接口价折算的，不另外扣钱
+  costApiUsd?: number;
   // 花费上限（美元）和每次追加的额度；没有就不限
   budgetUsd?: number;
   budgetStep?: number;
@@ -320,4 +322,10 @@ export async function lockRun(id: string): Promise<() => Promise<void>> {
     held.delete(id);
     await rm(file, { force: true });
   };
+}
+
+// 花费分两笔说：接口调用是实际要付的；订阅命令行的是按接口价折算的，占的是订阅额度
+export function costLine(run: { costUsd: number; costApiUsd?: number }): string {
+  const api = run.costApiUsd ?? 0;
+  return `接口调用实付 $${api.toFixed(2)}；订阅折算 $${Math.max(0, run.costUsd - api).toFixed(2)}（占订阅额度，不另外扣费，仅 claude 有统计）`;
 }

@@ -1,7 +1,7 @@
 // 交付：把工作区里的成果合并出去。这一步永远要人拍板。
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { attemptDir, finalAttempt, nodeOf, outputFile } from '../../state.ts';
+import { attemptDir, costLine, finalAttempt, nodeOf, outputFile } from '../../state.ts';
 import { ask, decide, pending, type KindHandler } from '../ctx.ts';
 
 export const deliver: KindHandler = {
@@ -24,7 +24,7 @@ export const deliver: KindHandler = {
     const ready = (stage.requires ?? []).every((r) => nodeOf(run, r.replace(/\.passed$/, '')).data.passed === true);
     const ans = await ask(ctx, stage, {
       title: card.title,
-      summary: `${card.summary}\n累计花费（仅 claude 有统计）：$${run.costUsd.toFixed(2)}`,
+      summary: `${card.summary}\n${costLine(run)}`,
       artifacts: [{ kind: 'diff', label: '最终改动', path: outputFile(run, source, 'main') }],
       actions: [
         ...(ready ? [{ key: 'y', label: card.yes }] : []),

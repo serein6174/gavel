@@ -97,6 +97,7 @@ export async function agent(
   const cwd = call.access === 'write' || inWorkspace ? ctx.ws.workPath() : ctx.ws.sourcePath();
   const charge = async (usd: number) => {
     ctx.run.costUsd += usd;
+    if (modelInfo(model)?.api) ctx.run.costApiUsd = (ctx.run.costApiUsd ?? 0) + usd;
     a.costUsd = (a.costUsd ?? 0) + usd;
     await save(ctx);
   };

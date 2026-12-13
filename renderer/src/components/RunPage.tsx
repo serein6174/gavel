@@ -61,7 +61,7 @@ export function RunPage({ run }: { run: RunView }) {
     [run.log.length, run.chat.length, run.btw?.length, run.btw?.at(-1)?.a, run.card?.title, run.status, run.stage]);
 
   const shown = run.stages.filter((s) => s.status !== 'pending' || s.id === run.stage);
-  const meta = [run.repoName, run.templateName, `$${run.costUsd.toFixed(2)}${run.budgetUsd ? ` / $${run.budgetUsd.toFixed(2)}` : ''}`].filter(Boolean).join(' · ');
+  const meta = [run.repoName, run.templateName, `接口 $${(run.costApiUsd ?? 0).toFixed(2)} · 订阅折算 $${Math.max(0, run.costUsd - (run.costApiUsd ?? 0)).toFixed(2)}${run.budgetUsd ? ` · 上限 $${run.budgetUsd.toFixed(2)}` : ''}`].filter(Boolean).join(' · ');
 
   return (
     <div className="flex h-full flex-col">
