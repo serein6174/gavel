@@ -436,6 +436,12 @@ test('流式返回：一段段的文字和工具调用拼回完整的一轮；�
     assert.equal(r.text, '文件里写的是：你好');
     // 命中缓存的 1500 个输入按缓存价算，不按全价
     assert.ok(Math.abs(r.costUsd! - 2 * (500 * 1 + 1500 * 0.1 + 100 * 2) / 1e6) < 1e-12);
+    assert.equal(r.unpriced, undefined);
+    // 没有价格、服务商也没报花费：标成价格未知，不当作免费
+    registerApiModels([{ name: 'streamer', baseUrl: `http://127.0.0.1:${(sse.address() as AddressInfo).port}/v1`, model: 'x', keyEnv: 'TEST_API_KEY' }]);
+    const free = await callAgent({ agent: 'streamer', cwd: dir, access: 'read', prompt: '读一下 a.txt' } as any);
+    assert.equal(free.costUsd, 0);
+    assert.equal(free.unpriced, true);
   } finally {
     sse.close();
     registerApiModels([{ name: 'deepseek', baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1/`, model: 'deepseek-chat', keyEnv: 'TEST_API_KEY', priceIn: 1, priceOut: 2 }]);
@@ -493,4 +499,17 @@ test('接口模型的浏览器工具：勾选了才给；模型调用时替它�
     await call({ cwd: dir, access: 'read' });
     assert.ok(!requests[0].body.tools.some((t: any) => t.function.name.startsWith('browser_')), '没勾选就没有浏览器工具');
   } finally { setBrowserHost(undefined); }
+});
+
+test('价格未知的模型记在运行里，花费说明会写出来；自己填的价格带标记，没有价格时标记不留', async () => {
+  const { costLine, noteUnpriced } = await import('../../src/state.ts');
+  const run: { costUsd: number; costApiUsd: number; unpricedModels?: string[] } = { costUsd: 0.5, costApiUsd: 0.3 };
+  assert.ok(!costLine(run).includes('价格未知'));
+  noteUnpriced(run, 'kimi');
+  noteUnpriced(run, 'kimi');
+  assert.deepEqual(run.unpricedModels, ['kimi']);
+  assert.match(costLine(run), /接口调用实付 \$0\.30（另有 kimi 价格未知，未计入）/);
+  const p = cleanProvider({ name: 'a', baseUrl: 'https://x/v1', models: [{ id: 'm1', priceIn: 1, priceOut: 2, priceManual: true }, { id: 'm2', priceManual: true }] });
+  assert.equal(p.models[0].priceManual, true);
+  assert.equal(p.models[1].priceManual, undefined);
 });

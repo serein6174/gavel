@@ -9,7 +9,7 @@ import { runSandboxed, sandboxAvailable } from '../sandbox.ts';
 import type { Action, Answer, DecisionCard, Desk } from '../desk.ts';
 import type { ArtifactType, Pack } from '../packs/types.ts';
 import {
-  attemptDir, beginAttempt, currentAttempt, finalAttempt, finishAttempt, outputFile, recordDecision, saveRun, templateDirOf,
+  attemptDir, beginAttempt, currentAttempt, finalAttempt, finishAttempt, noteUnpriced, outputFile, recordDecision, saveRun, templateDirOf,
   type Attempt, type RunV2,
 } from '../state.ts';
 import { runDir } from '../store.ts';
@@ -100,7 +100,8 @@ export async function agent(
   // 只读的积木看仓库本身；要写、要跑命令的，以及要看改动的（复核）在工作区里
   const { inWorkspace, quiet: _quiet, ...rest } = call;
   const cwd = call.access === 'write' || inWorkspace ? ctx.ws.workPath() : ctx.ws.sourcePath();
-  const charge = async (usd: number) => {
+  const charge = async (usd: number, unpriced?: boolean) => {
+    if (unpriced) noteUnpriced(ctx.run, model);
     ctx.run.costUsd += usd;
     if (modelInfo(model)?.api) ctx.run.costApiUsd = (ctx.run.costApiUsd ?? 0) + usd;
     a.costUsd = (a.costUsd ?? 0) + usd;
@@ -110,11 +111,11 @@ export async function agent(
   const runner = modelInfo(model)?.api && rest.access === 'write' ? await commandRunner(ctx, stage, cwd) : undefined;
   try {
     const r = await callAgent({ ...rest, ...runner, browser, agent: model, cwd, logFile: join(attemptDir(ctx.run.id, stage.id, a.n), `${label}.jsonl`), onEvent: ev });
-    await charge(r.costUsd ?? 0);
+    await charge(r.costUsd ?? 0, r.unpriced);
     return r;
   } catch (e: any) {
     // 调用失败前花掉的钱也要算，不然预算看不到
-    if (typeof e?.costUsd === 'number') await charge(e.costUsd);
+    if (typeof e?.costUsd === 'number') await charge(e.costUsd, e.unpriced);
     throw e;
   }
 }

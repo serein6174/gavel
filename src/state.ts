@@ -60,6 +60,8 @@ export interface RunV2 {
   costUsd: number;
   // 其中走接口的模型花的（真金白银）；剩下的是订阅命令行按接口价折算的，不另外扣钱
   costApiUsd?: number;
+  // 用过但没有价格的接口模型：它们的花费没算进上面的数
+  unpricedModels?: string[];
   // 花费上限（美元）和每次追加的额度；没有就不限
   budgetUsd?: number;
   // 真实环境验收：主笔每轮写完，在隐藏的浏览器里打开成品页面检查一遍（新建时勾选）
@@ -327,7 +329,14 @@ export async function lockRun(id: string): Promise<() => Promise<void>> {
 }
 
 // 花费分两笔说：接口调用是实际要付的；订阅命令行的是按接口价折算的，占的是订阅额度
-export function costLine(run: { costUsd: number; costApiUsd?: number }): string {
+export function costLine(run: { costUsd: number; costApiUsd?: number; unpricedModels?: string[] }): string {
   const api = run.costApiUsd ?? 0;
-  return `接口调用实付 $${api.toFixed(2)}；订阅折算 $${Math.max(0, run.costUsd - api).toFixed(2)}（占订阅额度，不另外扣费，仅 claude 有统计）`;
+  return `接口调用实付 $${api.toFixed(2)}${unpricedNote(run)}；订阅折算 $${Math.max(0, run.costUsd - api).toFixed(2)}（占订阅额度，不另外扣费，仅 claude 有统计）`;
+}
+
+// 有模型没有价格时跟在接口花费后面的说明
+export const unpricedNote = (run: { unpricedModels?: string[] }) => (run.unpricedModels?.length ? `（另有 ${run.unpricedModels.join('、')} 价格未知，未计入）` : '');
+
+export function noteUnpriced(run: { unpricedModels?: string[] }, model: string) {
+  if (!run.unpricedModels?.includes(model)) run.unpricedModels = [...(run.unpricedModels ?? []), model];
 }

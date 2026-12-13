@@ -2,6 +2,7 @@
 // 在终端里：每一步一行状态原地刷新，决策卡用方向键选；被管道或重定向时退回逐行输出、打字母选择。
 import { readFile } from 'node:fs/promises';
 import type { Answer, CardStage, DecisionCard, Desk, NoticeLevel, ProgressEvent, RunRef } from './desk.ts';
+import { unpricedNote } from './state.ts';
 import { askMultiline, c, clip, editFile, input, multiSelect, page, select, title, tty, type Option } from './ui.ts';
 
 const NOTICE_COLOR: Record<NoticeLevel, (s: string) => string> = { info: c.dim, warn: c.yellow, ok: c.green, error: c.red };
@@ -12,10 +13,10 @@ export class NeedsHuman extends Error {}
 
 const clock = (ms: number) => `${String(Math.floor(ms / 60000)).padStart(2, '0')}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
 const cost = (s: RunRef) => {
-  const r = s as { costUsd?: number; costApiUsd?: number };
-  if (!r.costUsd) return '';
+  const r = s as { costUsd?: number; costApiUsd?: number; unpricedModels?: string[] };
+  if (!r.costUsd && !r.unpricedModels?.length) return '';
   const api = r.costApiUsd ?? 0;
-  return [api > 0 ? `接口 $${api.toFixed(2)}` : '', r.costUsd - api > 0.005 ? `订阅折算 $${(r.costUsd - api).toFixed(2)}` : ''].filter(Boolean).join(' · ');
+  return [api > 0 || r.unpricedModels?.length ? `接口 $${api.toFixed(2)}${unpricedNote(r)}` : '', (r.costUsd ?? 0) - api > 0.005 ? `订阅折算 $${((r.costUsd ?? 0) - api).toFixed(2)}` : ''].filter(Boolean).join(' · ');
 };
 
 export class TerminalDesk implements Desk {

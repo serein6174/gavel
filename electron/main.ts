@@ -61,7 +61,11 @@ function guardPath(p: string): string {
 
 ipcMain.handle('runs:list', () => manager.list());
 ipcMain.handle('quota:get', () => quotas());
-ipcMain.handle('models:list', () => modelNames().map((name) => ({ name, tools: !!modelInfo(name)?.tools })));
+ipcMain.handle('models:list', () => modelNames().map((name) => {
+  const m = modelInfo(name);
+  // 接口模型没有价格：花费算不进去，新建时提醒预算管不住它
+  return { name, tools: !!m?.tools, ...(m?.api && m.api.priceIn === undefined ? { unpriced: true } : {}) };
+}));
 ipcMain.handle('runs:new', async (_e, repo: string, request: string, templateId: string, roles: Record<string, string>, opts?: { params?: Record<string, string>; budgetUsd?: number; pageCheck?: boolean }) => {
   const id = await manager.create(repo, request, templateId, roles, opts);
   // 记住这个模板上次用的模型，下次新建时默认选上
@@ -199,7 +203,7 @@ ipcMain.handle('providers:save', async (_e, input: Partial<ApiProvider>, key?: s
   await saveSettings({ ...s, apiProviders: old ? list.map((x) => (x === old ? p : x)) : [...list, p] });
   unlockKeys(await loadSettings());
   // 有模型还没有价格：顺手向服务商查一次，查不到就算了
-  if (p.models.some((m) => m.priceIn === undefined)) await syncPrices(p.name).catch(() => null);
+  if (p.models.some((m) => m.priceIn === undefined && !m.priceManual)) await syncPrices(p.name).catch(() => null);
 });
 // 向服务商查价格，查到的写进它下面的模型。返回查到了几个、从哪查的；查不到返回 null（价格留给用户自己填）
 async function syncPrices(name: string): Promise<{ count: number; source: string; currency: 'CNY' | 'USD' } | null> {
@@ -209,7 +213,8 @@ async function syncPrices(name: string): Promise<{ count: number; source: string
   const got = await fetchPrices(p.baseUrl, process.env[p.keyEnv]);
   if (!got) return null;
   let count = 0;
-  const models = p.models.map((m) => { const price = got.prices[m.id]; if (!price) return m; count += 1; const { priceCached: _c, ...rest } = m; return { ...rest, ...price }; });
+  // 自己填过价格的模型不覆盖
+  const models = p.models.map((m) => { const price = got.prices[m.id]; if (!price || m.priceManual) return m; count += 1; const { priceCached: _c, ...rest } = m; return { ...rest, ...price }; });
   if (!count) return null;
   const { currency: _old, ...rest } = p;
   const next = { ...rest, ...(got.currency ? { currency: got.currency } : {}), models };
@@ -253,7 +258,16 @@ ipcMain.handle('apiModels:test', async (_e, name: string) => {
   const r = await callAgent({ agent: name, cwd: HOME, access: 'none', prompt: '只回复两个字：在线' });
   return r.text.trim().slice(0, 80);
 });
-ipcMain.handle('env:check', (_e, ping: boolean) => checkEnv(ping));
+ipcMain.handle('env:check', async (_e, ping: boolean) => {
+  // 引导里装好命令行再检测：重读一次登录 shell 的 PATH，不用重启应用
+  if (!ping) await loadLoginEnv();
+  return checkEnv(ping);
+});
+// 首次打开的引导：走完或跳过后不再自动出现
+ipcMain.handle('onboarding:done', async () => {
+  const s = await loadSettings();
+  await saveSettings({ ...s, onboarded: true });
+});
 
 app.whenReady().then(async () => {
   setPageChecker(checkPageInWindow);

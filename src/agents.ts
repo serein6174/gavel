@@ -47,6 +47,8 @@ export interface AgentResult {
   structured?: any;
   sessionId?: string;
   costUsd?: number;
+  // 接口模型没有价格、服务商也没报花费：这次的花费没算进去
+  unpriced?: boolean;
 }
 
 // 命令路径可在设置里改（从 Finder 启动的应用找不到 PATH 里的命令）

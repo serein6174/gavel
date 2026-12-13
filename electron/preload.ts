@@ -40,6 +40,7 @@ const api: GavelApi = {
   getSettings: () => ipcRenderer.invoke('settings:get'),
   saveSettings: (s) => ipcRenderer.invoke('settings:save', s),
   checkEnv: (ping) => ipcRenderer.invoke('env:check', ping),
+  finishOnboarding: () => ipcRenderer.invoke('onboarding:done'),
   stageArtifacts: (id, stage) => ipcRenderer.invoke('runs:artifacts', id, stage),
   onRun: (cb) => {
     const h = (_e: unknown, v: RunView) => cb(v);

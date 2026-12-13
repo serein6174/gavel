@@ -66,7 +66,7 @@ export interface ApiProvider {
   // 下面这些价格是用什么货币写的；不写就是美元。国内平台多数按人民币标价
   currency?: 'CNY';
   // id：发给接口的模型名；name：自己起的名字，选模型时显示它（不写就用 id）
-  models: { id: string; name?: string; priceIn?: number; priceOut?: number; priceCached?: number }[];
+  models: { id: string; name?: string; priceIn?: number; priceOut?: number; priceCached?: number; priceManual?: boolean }[];
 }
 
 // API 服务商下面的模型在选模型时叫什么：一般就是模型名；和别处重名时前面加上 API 服务商的名字
@@ -148,7 +148,9 @@ export function cleanProvider(p: Partial<ApiProvider>): ApiProvider {
     const id = (m.id ?? '').trim();
     const name = (shown ?? '').trim();
     // 起的名字和原名一样就不用记
-    return { ...m, id, ...(name && name !== id ? { name } : {}) };
+    // 价格是自己填的：同步价格时不覆盖
+    const { priceManual, ...rest } = m;
+    return { ...rest, id, ...(name && name !== id ? { name } : {}), ...(priceManual && rest.priceIn !== undefined ? { priceManual: true } : {}) };
   }).filter((m) => m.id && !seen.has(m.id) && seen.add(m.id));
   for (const m of list) {
     if (m.name && (m.name.length > 40 || /[\s/]/.test(m.name))) throw new Error(`模型 ${m.id} 的显示名称不能超过 40 个字，不能带空格和 /`);

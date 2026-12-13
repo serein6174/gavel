@@ -18,6 +18,8 @@ export interface Settings {
   // 1 美元合多少人民币：人民币标价的服务商折成美元时用，不写按 7.2
   usdCny?: number;
   claudeConfigDir?: string;
+  // 首次打开的引导走完或跳过了
+  onboarded?: boolean;
   // 旧版设置：按固定五阶段选的默认模型，读到时换算成默认模板的角色
   defaultAgents?: AgentAssign;
   // 每个模板各自记住的默认模型：模板编号 → 角色 → 模型

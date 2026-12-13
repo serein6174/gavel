@@ -38,6 +38,8 @@ export interface RunView {
   costUsd: number;
   // 其中接口调用实际花的；costUsd 减去它是订阅的折算值
   costApiUsd: number;
+  // 用过但没有价格的接口模型，它们的花费没算进去
+  unpricedModels: string[];
   // 花费上限，没有就不限
   budgetUsd?: number;
   // 角色 → 模型
@@ -109,7 +111,7 @@ export interface ProviderView {
   vendor?: string;
   currency?: 'CNY';
   // id：发给接口的模型名；name：自己起的显示名称；alias：选模型时实际看到的名字（重名时前面带服务商）
-  models: { id: string; name?: string; alias: string; priceIn?: number; priceOut?: number; priceCached?: number }[];
+  models: { id: string; name?: string; alias: string; priceIn?: number; priceOut?: number; priceCached?: number; priceManual?: boolean }[];
   key: 'saved' | 'env' | 'none';
 }
 
@@ -134,7 +136,7 @@ export interface GavelApi {
   checkRoles(templateId: string, roles: Record<string, string>): Promise<{ errors: string[]; warnings: string[] }>;
   newRun(repo: string, request: string, templateId: string, roles: Record<string, string>, opts?: { params?: Record<string, string>; budgetUsd?: number; pageCheck?: boolean }): Promise<string>;
   // 可以绑到角色上的模型：两个命令行代理，加上设置里登记的接口模型
-  listModels(): Promise<{ name: string; tools: boolean }[]>;
+  listModels(): Promise<{ name: string; tools: boolean; unpriced?: boolean }[]>;
   // 各个订阅现在的额度用量
   quotas(): Promise<import('./quota.ts').Quota[]>;
   // API 服务商：一个地址一把密钥，下面挂多个模型
@@ -142,7 +144,7 @@ export interface GavelApi {
   // 向服务商查价格并写进它下面的模型；查不到返回 null
   syncPrices(name: string): Promise<{ count: number; source: string; currency: 'CNY' | 'USD' } | null>;
   // original：改名时给出原来的名字；key：新填的密钥，不传就保留原来的
-  saveProvider(p: Omit<ProviderView, 'key' | 'models'> & { models: { id: string; name?: string; priceIn?: number; priceOut?: number; priceCached?: number }[] }, key?: string, original?: string): Promise<void>;
+  saveProvider(p: Omit<ProviderView, 'key' | 'models'> & { models: { id: string; name?: string; priceIn?: number; priceOut?: number; priceCached?: number; priceManual?: boolean }[] }, key?: string, original?: string): Promise<void>;
   removeProvider(name: string): Promise<void>;
   // 向接口要它有哪些模型
   fetchProviderModels(name: string): Promise<string[]>;
@@ -175,6 +177,8 @@ export interface GavelApi {
   getSettings(): Promise<Settings & { env: { claudeConfigDir?: string } }>;
   saveSettings(s: Settings): Promise<void>;
   checkEnv(ping: boolean): Promise<EnvCheck[]>;
+  // 首次打开的引导走完或跳过了，之后不再自动出现
+  finishOnboarding(): Promise<void>;
   stageArtifacts(id: string, stage: string): Promise<StageArtifacts>;
   onRun(cb: (v: RunView) => void): () => void;
 }

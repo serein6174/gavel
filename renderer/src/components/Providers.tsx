@@ -1,13 +1,25 @@
 // API 服务商：一个地址加一把密钥，下面可以挂很多个模型。登记之后，这些模型就能在新建运行时选给任何角色。
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { ProviderView } from '../../../src/view.ts';
 import { api } from '../api.ts';
 
 const clean = (e: any) => String(e?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
-type Draft = { original?: string; name: string; baseUrl: string; keyEnv: string; vendor: string; key: string };
+type Draft = { original?: string; name: string; baseUrl: string; keyEnv: string; vendor: string; key: string; currency?: 'CNY' };
+type Model = ProviderView['models'][number];
 const KEY_TEXT = { saved: '密钥已保存', env: '密钥取自环境变量', none: '未设置密钥' };
+// 添加时一键填好地址和计价货币。价格不写死在这里，要么向服务商查，要么自己填
+const PRESETS: { name: string; baseUrl: string; currency?: 'CNY' }[] = [
+  { name: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1', currency: 'CNY' },
+  { name: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1' },
+  { name: '硅基流动', baseUrl: 'https://api.siliconflow.cn/v1', currency: 'CNY' },
+  { name: '阿里云百炼', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', currency: 'CNY' },
+  { name: '月之暗面', baseUrl: 'https://api.moonshot.cn/v1', currency: 'CNY' },
+  { name: '智谱', baseUrl: 'https://open.bigmodel.cn/api/paas/v4', currency: 'CNY' },
+];
+const plain = ({ alias: _a, ...m }: Model) => m;
 
-export function Providers() {
+// 引导里用：autoPull 新添加的服务商保存后直接拉一次模型列表；title 换掉自己的标题
+export function Providers({ autoPull = false, title, onChange }: { autoPull?: boolean; title?: ReactNode; onChange?: (list: ProviderView[]) => void } = {}) {
   const [list, setList] = useState<ProviderView[]>([]);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [more, setMore] = useState(false);
@@ -20,29 +32,50 @@ export function Providers() {
   const [filter, setFilter] = useState<Record<string, string>>({});
   const [tests, setTests] = useState<Record<string, { ok: boolean; text: string } | 'busy'>>({});
 
-  const reload = () => api.listProviders().then(setList, (e) => setError(clean(e)));
+  // 正在填价格的模型：服务商、模型 id、三个输入框
+  const [pricing, setPricing] = useState<{ provider: string; id: string; priceIn: string; priceOut: string; priceCached: string } | null>(null);
+  const reload = () => api.listProviders().then((l) => { setList(l); onChange?.(l); }, (e) => setError(clean(e)));
   useEffect(() => { reload(); }, []);
   const run = async (fn: () => Promise<unknown>) => { setError(''); try { await fn(); await reload(); } catch (e) { setError(clean(e)); } };
 
   const saveDraft = () => run(async () => {
     const d = draft!;
     const old = list.find((p) => p.name === d.original);
-    await api.saveProvider({ name: d.name, baseUrl: d.baseUrl, keyEnv: d.keyEnv, vendor: d.vendor || undefined, currency: old?.currency, models: old?.models.map(({ alias: _a, ...m }) => m) ?? [] }, d.key || undefined, d.original);
+    await api.saveProvider({ name: d.name, baseUrl: d.baseUrl, keyEnv: d.keyEnv, vendor: d.vendor || undefined, currency: old ? old.currency : d.currency, models: old?.models.map(plain) ?? [] }, d.key || undefined, d.original);
     setDraft(null);
+    if (autoPull && !old && d.key.trim()) pull({ name: d.name.trim() } as ProviderView);
   });
   const setModels = (p: ProviderView, ids: string[]) => run(() => api.saveProvider({
     name: p.name, baseUrl: p.baseUrl, keyEnv: p.keyEnv, vendor: p.vendor, currency: p.currency,
-    models: ids.map((id) => p.models.find((m) => m.id === id) ?? { id }).map(({ id, name, priceIn, priceOut, priceCached }: any) => ({ id, name, priceIn, priceOut, priceCached })),
+    models: ids.map((id) => p.models.find((m) => m.id === id) ?? { id }).map(({ id, name, priceIn, priceOut, priceCached, priceManual }: any) => ({ id, name, priceIn, priceOut, priceCached, priceManual })),
   }));
   // 给模型起一个显示名称；留空或和原名一样就是不起
   const renameModel = (p: ProviderView, id: string, name: string) => run(() => api.saveProvider({
     name: p.name, baseUrl: p.baseUrl, keyEnv: p.keyEnv, vendor: p.vendor, currency: p.currency,
-    models: p.models.map(({ alias: _a, ...m }) => (m.id === id ? { ...m, name: name.trim() || undefined } : m)),
+    models: p.models.map(plain).map((m) => (m.id === id ? { ...m, name: name.trim() || undefined } : m)),
   }));
+  // 自己填价格：三个都空就是清掉
+  const savePrice = () => {
+    const q = pricing!;
+    const p = list.find((x) => x.name === q.provider)!;
+    const num = (v: string) => (v.trim() === '' ? undefined : Number(v));
+    const priceIn = num(q.priceIn), priceOut = num(q.priceOut), priceCached = num(q.priceCached);
+    if ([priceIn, priceOut, priceCached].some((v) => v !== undefined && !(v >= 0))) return setError('价格要填不小于 0 的数字');
+    if (priceIn === undefined && (priceOut !== undefined || priceCached !== undefined)) return setError('至少要填输入价格');
+    setPricing(null);
+    run(() => api.saveProvider({
+      name: p.name, baseUrl: p.baseUrl, keyEnv: p.keyEnv, vendor: p.vendor, currency: p.currency,
+      models: p.models.map(plain).map((m) => {
+        if (m.id !== q.id) return m;
+        const { priceIn: _i, priceOut: _o, priceCached: _c, priceManual: _m, ...rest } = m;
+        return priceIn === undefined ? rest : { ...rest, priceIn, priceOut: priceOut ?? priceIn, ...(priceCached !== undefined ? { priceCached } : {}), priceManual: true };
+      }),
+    }));
+  };
   // 这个服务商的价格是按美元还是人民币标的
   const toggleCurrency = (p: ProviderView) => run(() => api.saveProvider({
     name: p.name, baseUrl: p.baseUrl, keyEnv: p.keyEnv, vendor: p.vendor, currency: p.currency === 'CNY' ? undefined : 'CNY',
-    models: p.models.map(({ alias: _a, ...m }) => m),
+    models: p.models.map(plain),
   }));
   // 向服务商查一次价格
   const [priceNote, setPriceNote] = useState<Record<string, string>>({});
@@ -50,7 +83,7 @@ export function Providers() {
     setError('');
     try {
       const r = await api.syncPrices(p.name);
-      setPriceNote((n) => ({ ...n, [p.name]: r ? `已从${r.source}取得 ${r.count} 个模型的价格（${r.currency === 'CNY' ? '人民币' : '美元'}计价）` : '这个服务商没有提供可查询的价格，花费统计不到；可以在设置文件里手动填' }));
+      setPriceNote((n) => ({ ...n, [p.name]: r ? `已从${r.source}取得 ${r.count} 个模型的价格（${r.currency === 'CNY' ? '人民币' : '美元'}计价）` : '这个服务商没有提供可查询的价格。点模型旁的「价格」手动填写，否则它的花费统计不到' }));
       await reload();
     } catch (e) { setError(clean(e)); }
   };
@@ -80,13 +113,23 @@ export function Providers() {
   return (
     <div>
       <div className="mb-2 flex items-center gap-2.5">
-        <b className="font-semibold">API 服务商</b><span className="text-xs text-mute">通过 API 密钥调用的模型。一个服务商填一次地址和密钥，可添加多个模型</span>
+        {title ?? <><b className="font-semibold">API 服务商</b><span className="text-xs text-mute">通过 API 密钥调用的模型。一个服务商填一次地址和密钥，可添加多个模型</span></>}
         <span className="flex-1" />
         {!draft && <button className={`${btn} border border-accent-dim hover:bg-panel2`} onClick={() => { setError(''); setMore(false); setDraft({ name: '', baseUrl: '', keyEnv: '', vendor: '', key: '' }); }}>添加</button>}
       </div>
 
       {draft && (
         <div className="mb-3 space-y-3 rounded-xl border border-accent-dim p-4">
+          {!draft.original && (
+            <div className="flex flex-wrap items-center gap-1.5 text-xs text-mute">
+              常用：
+              {PRESETS.map((x) => (
+                <button key={x.name} className={`rounded-md border px-2 py-0.5 hover:border-ink ${draft.baseUrl === x.baseUrl ? 'border-ink text-ink' : 'border-line'}`}
+                  onClick={() => setDraft({ ...draft, name: draft.name && !PRESETS.some((y) => y.name === draft.name) ? draft.name : x.name, baseUrl: x.baseUrl, currency: x.currency })}>{x.name}</button>
+              ))}
+              <span>其他兼容 OpenAI 格式的服务商直接填地址</span>
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-3">
             {input('名称', 'name', '比如 OpenRouter、公司网关', { hint: '仅用于显示' })}
             {input('密钥', 'key', draft.original ? '留空则不修改' : 'sk-…', { password: true, hint: '使用系统加密保存，不会以明文写入文件' })}
@@ -140,6 +183,10 @@ export function Providers() {
                           {m.name ? <>{m.name}<span className="ml-1 text-mute">{m.id}</span></> : m.id}
                         </button>
                       )}
+                      <button className={`font-sans hover:text-ink ${m.priceIn === undefined ? 'text-warn' : 'text-mute'}`} title={m.priceIn === undefined ? '没有价格，花费统计不到。点击填写' : '修改价格'}
+                        onClick={() => { setError(''); setPricing({ provider: p.name, id: m.id, priceIn: m.priceIn?.toString() ?? '', priceOut: m.priceOut?.toString() ?? '', priceCached: m.priceCached?.toString() ?? '' }); }}>
+                        {m.priceIn === undefined ? '价格未知' : '价格'}
+                      </button>
                       <button className="font-sans text-mute hover:text-ink" disabled={t === 'busy' || p.key === 'none'} onClick={() => test(m.alias)}>{t === 'busy' ? '…' : '测试'}</button>
                       <button className="px-0.5 font-sans text-mute hover:text-bad" title="移除模型" onClick={() => setModels(p, p.models.filter((x) => x.id !== m.id).map((x) => x.id))}>×</button>
                     </span>
@@ -155,7 +202,31 @@ export function Providers() {
                 </div>
               )}
 
-              {priceNote[p.name] && <div className="border-t border-line px-3.5 py-2 text-xs text-mute">{priceNote[p.name]}</div>}
+              {pricing?.provider === p.name && (() => {
+                const unit = p.currency === 'CNY' ? '¥' : '$';
+                const box = (label: string, key: 'priceIn' | 'priceOut' | 'priceCached', placeholder: string) => (
+                  <label className="flex items-center gap-1">
+                    {label}
+                    <input aria-label={label} inputMode="decimal" className="w-20 rounded-md border border-line bg-bg px-2 py-0.5 font-mono outline-none focus:border-accent-dim" placeholder={placeholder}
+                      value={pricing[key]} onChange={(e) => setPricing({ ...pricing, [key]: e.target.value })}
+                      onKeyDown={(e) => { if (e.key === 'Enter') savePrice(); if (e.key === 'Escape') setPricing(null); }} />
+                  </label>
+                );
+                return (
+                  <div className="border-t border-line px-3.5 py-2.5 text-xs text-mute">
+                    <div className="mb-2"><span className="font-mono text-ink">{pricing.id}</span> 每百万 token 的价格（{unit}，按「计价」的货币填；三项都清空表示不设价格）</div>
+                    <div className="flex flex-wrap items-center gap-3">
+                      {box('输入', 'priceIn', '必填')}
+                      {box('输出', 'priceOut', '同输入')}
+                      {box('缓存命中', 'priceCached', '同输入')}
+                      <button className={`${btn} bg-accent text-bg hover:opacity-85`} onClick={savePrice}>保存</button>
+                      <button className={`${btn} text-mute hover:text-ink`} onClick={() => setPricing(null)}>取消</button>
+                    </div>
+                    <div className="mt-1.5">价格在服务商的定价页能查到。自己填的价格「同步价格」时不会被覆盖。</div>
+                  </div>
+                );
+              })()}
+              {priceNote[p.name] &&<div className="border-t border-line px-3.5 py-2 text-xs text-mute">{priceNote[p.name]}</div>}
               {Array.isArray(got) && (
                 <div className="border-t border-line bg-panel2 px-3.5 py-2.5">
                   <div className="mb-2 flex items-center gap-2 text-xs text-mute">

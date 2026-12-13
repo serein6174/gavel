@@ -11,7 +11,7 @@ import { codePack } from './packs/code/index.ts';
 import { quotas } from './quota.ts';
 import { sandboxAvailable } from './sandbox.ts';
 import { applySettings, loadSettings, rememberRoles, rolesFor } from './settings.ts';
-import { costLine, listRuns, loadRun, setLegacyConverter, type RunV2 } from './state.ts';
+import { costLine, listRuns, loadRun, setLegacyConverter, unpricedNote, type RunV2 } from './state.ts';
 import { HOME, runDir } from './store.ts';
 import { listTemplates, loadTemplate, templateDir } from './template/load.ts';
 import { order } from './template/validate.ts';
@@ -194,7 +194,7 @@ async function stateOf(r: RunV2): Promise<{ state: 'done' | 'waiting' | 'running
 
 const moneyOf = (r: RunV2) => {
   const api = r.costApiUsd ?? 0;
-  return [api > 0 ? `接口 $${api.toFixed(2)}` : '', r.costUsd - api > 0.005 ? `订阅折算 $${(r.costUsd - api).toFixed(2)}` : ''].filter(Boolean).join(' · ');
+  return [api > 0 || r.unpricedModels?.length ? `接口 $${api.toFixed(2)}${unpricedNote(r)}` : '', r.costUsd - api > 0.005 ? `订阅折算 $${(r.costUsd - api).toFixed(2)}` : ''].filter(Boolean).join(' · ');
 };
 
 async function cmdStatus(args: string[]) {

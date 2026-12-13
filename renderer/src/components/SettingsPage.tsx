@@ -10,7 +10,7 @@ const CLIS = [
   { cli: 'gemini', path: 'geminiPath', example: 'gemini-2.5-pro, gemini-2.5-flash' },
 ] as const;
 
-export function SettingsPage() {
+export function SettingsPage({ onWelcome }: { onWelcome?: () => void } = {}) {
   const [s, setS] = useState<Settings>({});
   const [envDir, setEnvDir] = useState<string | undefined>();
   const [checks, setChecks] = useState<EnvCheck[] | null>(null);
@@ -47,7 +47,10 @@ export function SettingsPage() {
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto max-w-2xl space-y-6 p-8">
-        <h1 className="text-xl font-semibold">设置</h1>
+        <div className="flex items-center">
+          <h1 className="flex-1 text-xl font-semibold">设置</h1>
+          {onWelcome && <button className="text-[13px] text-mute hover:text-ink" onClick={onWelcome}>打开新手引导</button>}
+        </div>
         <div>
           <b className="font-semibold">订阅（命令行）</b>
           <p className="mt-1 text-sm text-mute">使用本机已登录的 claude、codex、gemini 命令行。命令路径留空则从 PATH 中查找；可选模型填写后，选择模型时会多出「claude/opus」这样的选项，不填则只使用命令行的默认模型。</p>

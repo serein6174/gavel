@@ -66,7 +66,8 @@ export async function callApi(c: AgentCall, m: ApiModel, signal?: AbortSignal): 
   let structured: unknown;
   let costUsd = 0;
   // 出错时把已经花掉的钱带出去，调用方要入账；报错和日志里不能出现密钥（有的接口会把请求头回显出来）
-  const fail = (message: string) => Object.assign(new Error(message.replaceAll(key, '***')), { costUsd });
+  let unpriced = false;
+  const fail = (message: string) => Object.assign(new Error(message.replaceAll(key, '***')), { costUsd, unpriced });
   const url = `${m.baseUrl.replace(/\/$/, '')}/chat/completions`;
   // 有的接口不认 response_format，会直接报 400：那就去掉再试，反正提示词里已经把格式说清楚了
   let jsonMode = !!c.schema;
@@ -169,6 +170,7 @@ export async function callApi(c: AgentCall, m: ApiModel, signal?: AbortSignal): 
     // 有的服务商直接在用量里给出这次调用花了多少（美元）：有就用它，比按单价算准
     if (typeof u.cost === 'number' && u.cost >= 0) costUsd += u.cost;
     else {
+    if (m.priceIn === undefined && (u.prompt_tokens || u.completion_tokens)) unpriced = true;
     const cached = Math.min(u.prompt_tokens ?? 0, u.prompt_tokens_details?.cached_tokens ?? u.cached_tokens ?? 0);
     costUsd += (((u.prompt_tokens ?? 0) - cached) * (m.priceIn ?? 0) + cached * (m.priceCached ?? m.priceIn ?? 0) + (u.completion_tokens ?? 0) * (m.priceOut ?? 0)) / 1e6;
     }
@@ -235,5 +237,5 @@ export async function callApi(c: AgentCall, m: ApiModel, signal?: AbortSignal): 
   await mkdir(join(HOME, 'sessions'), { recursive: true });
   await writeFile(sessionFile(sessionId), JSON.stringify(messages));
   c.onEvent?.('text', text.slice(0, 100));
-  return { text, structured, sessionId, costUsd };
+  return { text, structured, sessionId, costUsd, ...(unpriced ? { unpriced } : {}) };
 }

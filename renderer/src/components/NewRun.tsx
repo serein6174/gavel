@@ -13,7 +13,7 @@ export function NewRun({ onCreated, onManage }: { onCreated: (id: string) => voi
   const [templateId, setTemplateId] = useState('default');
   // 每个模板各记各的选择，来回切换不丢
   const [picked, setPicked] = useState<Record<string, Record<string, string>>>({});
-  const [models, setModels] = useState<{ name: string; tools: boolean }[]>([{ name: 'claude', tools: true }, { name: 'codex', tools: true }]);
+  const [models, setModels] = useState<{ name: string; tools: boolean; unpriced?: boolean }[]>([{ name: 'claude', tools: true }, { name: 'codex', tools: true }]);
   const [params, setParams] = useState<Record<string, Record<string, string>>>({});
   const [budget, setBudget] = useState<Record<string, string>>({});
   const [check, setCheck] = useState<{ errors: string[]; warnings: string[] }>({ errors: [], warnings: [] });
@@ -41,6 +41,8 @@ export function NewRun({ onCreated, onManage }: { onCreated: (id: string) => voi
   // 真实环境验收：记在本机，下次默认沿用
   const [pageCheck, setPageCheck] = useState(() => { try { return localStorage['gavel.pageCheck'] === '1'; } catch { return false; } });
   const budgetBad = budgetText !== undefined && budgetText.trim() !== '' && !(Number(budgetText) > 0);
+  // 选了没有价格的接口模型：花费统计不到，设了上限也管不住它
+  const unpriced = [...new Set(Object.values(roles))].filter((m) => models.find((x) => x.name === m)?.unpriced);
   const blocked = !!template?.error || check.errors.length > 0 || budgetBad;
   const ready = !busy && !blocked && !!template && !!repo.trim() && !!request.trim();
 
@@ -121,6 +123,7 @@ export function NewRun({ onCreated, onManage }: { onCreated: (id: string) => voi
                 <input aria-label="花费上限" inputMode="decimal" placeholder="不限" className={`mt-1 w-full text-ink ${small} py-1.5`} value={budgetText ?? (template.budgetUsd ? String(template.budgetUsd) : '')}
                   onChange={(e) => setBudget({ ...budget, [templateId]: e.target.value })} />
                 {budgetBad && <span className="mt-1 block text-bad">请输入数字，例如 5</span>}
+                {unpriced.length > 0 && <span className="mt-1 block text-warn">{unpriced.join('、')} 没有价格，花费统计不到，上限对它不起作用。可以在设置的 API 服务商里填写价格。</span>}
               </label>
               <label className="flex items-start gap-2 text-xs text-mute" title="只支持可以直接打开的静态页面（工作区里有 index.html）">
                 <input type="checkbox" aria-label="真实环境验收" className="mt-0.5" checked={pageCheck}
