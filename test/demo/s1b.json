@@ -1,0 +1,15 @@
+{
+  "id": "solar",
+  "template": "default",
+  "repo": "/Users/serein/Demo/solar",
+  "request": "做一个可以在浏览器里漫游的 3D 太阳系：八大行星按真实的公转周期比例绕太阳运行，可以拖动旋转视角、滚轮缩放、调节时间流速，点击行星弹出它的资料卡片。要有星空背景和发光效果，深色界面，看起来要惊艳。纯前端，不用任何依赖，index.html 直接打开就能用。",
+  "roles": { "ideator": "claude/sonnet", "planner_a": "claude/sonnet", "planner_b": "MiniMax/MiniMax-M4", "judge": "qwen4-max", "author": "deepseek-v4.1-flash", "reviewer": "codex", "fixer": "claude/sonnet" },
+  "chat": [
+    "用 Canvas 2D 自己做 3D 投影，不要 WebGL 库，不加载任何外部图片和字体，行星的外观用渐变和程序化的纹理画出来，土星要有光环。轨道位置的计算放在单独的 js 文件里，用 node --test 写测试。",
+    "行星大小不用按真实比例（太小了看不见），做成看得清的示意比例，但公转周期的比例要对。手机上也要能用：单指拖动旋转，双指缩放。就这样，可以开始了。"
+  ],
+  "pageCheck": true,
+  "budgetUsd": 10,
+  "maxSendBacks": 2,
+  "maxMinutes": 90
+}

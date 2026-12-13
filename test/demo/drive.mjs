@@ -35,12 +35,13 @@ try {
   await page.click(`[data-template="${sc.template}"]`);
   await sleep(600);
   for (const [role, model] of Object.entries(sc.roles)) await page.selectOption(`select[data-role-select="${role}"]`, model);
+  if (sc.pageCheck) await page.check('input[aria-label="真实环境验收"]');
   await sleep(400);
   await shot('新建');
 
   const need = await page.evaluate(([repo, t]) => window.gavel.inspectWorkspace(repo, t), [sc.repo, sc.template]);
   if (!need.ok) { log('工作区要先建：', need.message.split('\n')[0]); await page.evaluate(([repo, t]) => window.gavel.initWorkspace(repo, t), [sc.repo, sc.template]); }
-  id = await page.evaluate(([s]) => window.gavel.newRun(s.repo, s.request, s.template, s.roles, { params: s.params, budgetUsd: s.budgetUsd }), [sc]);
+  id = await page.evaluate(([s]) => window.gavel.newRun(s.repo, s.request, s.template, s.roles, { params: s.params, budgetUsd: s.budgetUsd, pageCheck: !!s.pageCheck }), [sc]);
   }
   log('运行', id);
   await page.click('text=＋ 新建运行');
@@ -86,7 +87,7 @@ try {
       const has = (k) => c.actions.some((a) => a.key === k);
       let ans = { key: 'y' };
       if (/无法按要求修复/.test(c.title)) ans = { key: 'r', text: sc.onBlocked ?? '按你列的第一个办法处理。' };
-      else if (/结论$/.test(c.title) && has('f') && /^仍然接受/.test(c.actions.find((a) => a.key === 'y').label) && sendBacks < (sc.maxSendBacks ?? 3)) { ans = { key: 'f', issues: c.issues ?? [], text: '' }; sendBacks += 1; }
+      else if (/结论$/.test(c.title) && has('f') && /^仍然接受/.test(c.actions.find((a) => a.key === 'y').label) && sendBacks < (sc.maxSendBacks ?? 2)) { ans = { key: 'f', issues: c.issues ?? [], text: '' }; sendBacks += 1; }
       else if (/请求执行一条命令/.test(c.title)) ans = { key: 'a' };
       log(`卡片「${c.title}」→ ${c.actions.find((a) => a.key === ans.key)?.label ?? ans.key}`, c.summary && /连续未通过/.test(c.summary) ? `｜${c.summary}` : '', c.why ? `｜原因：${c.why.slice(0, 80)}` : '');
       await page.evaluate(([i, a]) => window.gavel.answer(i, a), [id, ans]);
