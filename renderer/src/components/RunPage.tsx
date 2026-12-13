@@ -9,7 +9,10 @@ import { Markdown } from './Markdown.tsx';
 import { RunModels } from './RunModels.tsx';
 
 const clean = (e: any) => String(e?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
-const VERB: Record<string, string> = { tool: '', cmd: '$', file: '改', text: '' };
+const VERB: Record<ProgressEvent['kind'], string> = {
+  start: '模型', status: '状态', tool: '工具', cmd: '命令', file: '文件', text: '回复', preview: '回复中',
+};
+const eventTime = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
 export function RunPage({ run }: { run: RunView }) {
   const canResume = run.status === 'paused' || run.status === 'error';
@@ -62,7 +65,7 @@ export function RunPage({ run }: { run: RunView }) {
 
   // 有新内容时跟到底；用户往上翻了就不再跟
   useEffect(() => { if (follow.current) bottom.current?.scrollIntoView({ block: 'end' }); },
-    [run.log.length, run.chat.length, run.btw?.length, run.btw?.at(-1)?.a, run.card?.title, run.status, run.stage]);
+    [run.log.at(-1), run.chat.length, run.btw?.length, run.btw?.at(-1)?.a, run.card?.title, run.status, run.stage]);
 
   const shown = run.stages.filter((s) => s.status !== 'pending' || s.id === run.stage);
   const meta = [run.repoName, run.templateName, `接口 $${(run.costApiUsd ?? 0).toFixed(2)}${run.unpricedModels?.length ? `（${run.unpricedModels.join('、')} 价格未知，未计入）` : ''} · 订阅折算 $${Math.max(0, run.costUsd - (run.costApiUsd ?? 0)).toFixed(2)}${run.budgetUsd ? ` · 上限 $${run.budgetUsd.toFixed(2)}` : ''}`].filter(Boolean).join(' · ');
@@ -177,21 +180,31 @@ const Note = ({ text, tone = 'text-mute' }: { text: string; tone?: string }) => 
 );
 
 function Activity({ ev }: { ev: ProgressEvent }) {
-  if (ev.kind === 'start') return null;
-  if (ev.kind === 'text') return <div className="text-ink/85">{ev.text}</div>;
-  return <div className="flex gap-2 text-[13px] text-mute"><span className="shrink-0">{VERB[ev.kind]}</span><span className="min-w-0 break-words font-mono text-xs leading-[1.7]">{ev.text}</span></div>;
+  return (
+    <div className="grid grid-cols-[auto_3em_minmax(0,1fr)] gap-2 text-xs leading-relaxed">
+      <time dateTime={ev.at} className="font-mono tabular-nums text-mute">{eventTime.format(Date.parse(ev.at))}</time>
+      <span className="text-mute">{VERB[ev.kind]}</span>
+      <span className={`whitespace-pre-wrap break-words text-ink/85 ${['cmd', 'file', 'tool'].includes(ev.kind) ? 'font-mono' : ''}`}>{ev.text}</span>
+    </div>
+  );
 }
 
 // 线程里的一步：谁做的、做了什么、产出（折着）、要你定的卡片
 function StageBlock({ run, stage, isCurrent, onOpen, cardProps }: { run: RunView; stage: StageView; isCurrent: boolean; onOpen: () => void; cardProps: { compact: boolean; onOpen: () => void; onWide: (editKey: string) => void } }) {
   const log = run.log.filter((e) => e.stage === stage.id);
+  const [expanded, setExpanded] = useState(false);
   const notices = run.notices.filter((n) => n.stage === stage.id);
   const running = isCurrent && run.status === 'running';
   const card = isCurrent ? run.card : undefined;
   const hasOutput = stage.kind !== 'deliver' && (stage.status === 'final' || stage.status === 'stale' || stage.status === 'awaiting');
   const state = stage.status === 'final' ? '已确认' : stage.status === 'stale' ? '上游已变更，需重新运行' : running ? '进行中' : card ? '待确认' : '';
   // 走完的步骤只留最后几条动作，免得线程太长
-  const acts = running ? log.slice(-14) : log.slice(-4);
+  const acts = expanded ? log : log.slice(running ? -14 : -4);
+  const latest = log.at(-1);
+  const activity = latest?.kind === 'status' ? latest.text
+    : latest?.kind === 'cmd' ? '等待命令结束'
+    : latest?.kind === 'preview' ? '正在接收模型回复'
+    : '等待下一条活动';
 
   return (
     <div data-block={stage.id} className="scroll-mt-4">
@@ -199,9 +212,18 @@ function StageBlock({ run, stage, isCurrent, onOpen, cardProps }: { run: RunView
       {stage.kind === 'chat' && run.chat.slice(1).map((m, i) => (
         m.who === 'me' ? <div key={i} className="my-4"><Bubble text={m.text} /></div> : <div key={i} className="my-2"><Markdown text={m.text} /></div>
       ))}
-      {stage.kind !== 'chat' && log.length > acts.length && <div className="text-[13px] text-faint">更早的 {log.length - acts.length} 条已折叠</div>}
-      {stage.kind !== 'chat' && <div className="space-y-0.5">{acts.map((e, i) => <Activity key={i} ev={e} />)}</div>}
-      {running && <div className="mt-1 flex items-center gap-2 text-[13px] text-mute"><span className="pulse h-[7px] w-[7px] rounded-full bg-go" />{stage.kind === 'chat' ? '模型思考中…' : '处理中…'}</div>}
+      {stage.kind !== 'chat' && (acts.length > 0 || running) && (
+        <section aria-label={`${stage.name}的活动`} className="mt-2 space-y-2 rounded-lg border border-line bg-panel px-3 py-2">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-mute">
+            <span className="font-medium text-ink">{running ? '实时活动' : '活动记录'}</span>
+            {running && <span className="flex items-center gap-2"><span className="pulse h-[7px] w-[7px] rounded-full bg-go" />{activity}</span>}
+            {(log.length > acts.length || expanded) && <button className="ml-auto underline hover:text-ink" type="button"
+              aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? '收起较早活动' : `展开较早的 ${log.length - acts.length} 条`}</button>}
+          </div>
+          <div className="space-y-1">{acts.map((e, i) => <Activity key={i} ev={e} />)}</div>
+        </section>
+      )}
+      {running && stage.kind === 'chat' && <div className="mt-1 flex items-center gap-2 text-[13px] text-mute"><span className="pulse h-[7px] w-[7px] rounded-full bg-go" />模型思考中…</div>}
       {notices.slice(-3).map((n, i) => <div key={i} className="mt-1.5"><Note text={n.text} tone={n.level === 'error' ? 'text-bad' : n.level === 'warn' ? 'text-warn' : 'text-mute'} /></div>)}
 
       {hasOutput && !card && <button className="mt-1 flex items-center gap-1.5 text-[13px] text-mute hover:text-ink" onClick={onOpen}><PaneIcon />查看产出</button>}

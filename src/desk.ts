@@ -57,7 +57,7 @@ export interface ProgressEvent {
   // 哪一步的（积木编号）
   stage?: string;
   label: string;
-  kind: 'start' | 'tool' | 'cmd' | 'file' | 'text';
+  kind: 'start' | 'tool' | 'cmd' | 'file' | 'text' | 'status' | 'preview';
   text: string;
   at: string;
 }

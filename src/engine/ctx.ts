@@ -90,7 +90,7 @@ export async function agent(
   call: { access: Access; system?: string; prompt: string; schema?: object; resume?: string; inWorkspace?: boolean; quiet?: boolean; noFileWrites?: boolean },
 ): Promise<AgentResult> {
   const model = modelOf(ctx, role);
-  const ev = (kind: 'start' | 'tool' | 'cmd' | 'file' | 'text', text: string) => {
+  const ev = (kind: Parameters<Desk['progress']>[1]['kind'], text: string) => {
     if (!call.quiet) ctx.desk.progress(ctx.run, { stage: stage.id, label, kind, text, at: new Date().toISOString() });
   };
   ev('start', `${label}：${model}${call.resume ? '（续接会话）' : ''}`);

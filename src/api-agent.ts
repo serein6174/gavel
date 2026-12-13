@@ -4,7 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { AgentCall, AgentResult } from './agents.ts';
+import type { AgentCall, AgentEventKind, AgentResult } from './agents.ts';
 import type { ApiModel } from './models.ts';
 import { describeTool, READ_TOOLS, RUN_TOOL, runTool, WRITE_TOOLS } from './api-tools.ts';
 import { BROWSER_TOOLS, browserAvailable, isBrowserTool, runBrowserTool } from './browser-tools.ts';
@@ -33,6 +33,10 @@ function parseJson(text: string): unknown {
 export async function callApi(c: AgentCall, m: ApiModel, signal?: AbortSignal): Promise<AgentResult> {
   const key = process.env[m.keyEnv];
   if (!key) throw new Error(`模型 ${m.name} 需要环境变量 ${m.keyEnv} 里的密钥，现在是空的`);
+  const emit = (kind: AgentEventKind, message: string) => {
+    const text = message.replaceAll(key, '***');
+    c.onEvent?.(kind, kind === 'preview' && text.length > 600 ? `…${text.slice(-599)}` : text.slice(0, 600));
+  };
 
   const sessionId = c.resume ?? randomUUID();
   let messages: Msg[] = [];
@@ -95,6 +99,8 @@ export async function callApi(c: AgentCall, m: ApiModel, signal?: AbortSignal): 
     let content = '';
     let usage: unknown;
     let error: unknown;
+    let phase = '';
+    let previewAt = -Infinity;
     const calls: { id: string; function: { name: string; arguments: string } }[] = [];
     let buf = '';
     const eat = (line: string) => {
@@ -107,7 +113,22 @@ export async function callApi(c: AgentCall, m: ApiModel, signal?: AbortSignal): 
       if (chunk.usage) usage = chunk.usage;
       const delta = chunk.choices?.[0]?.delta;
       if (!delta) return;
-      if (typeof delta.content === 'string') content += delta.content;
+      const toolsComing = Array.isArray(delta.tool_calls) && delta.tool_calls.length > 0;
+      const nextPhase = toolsComing ? '正在接收工具请求'
+        : delta.content ? '正在接收模型回复'
+        : delta.reasoning_content || delta.reasoning ? '模型正在处理请求' : '';
+      if (nextPhase && nextPhase !== phase) {
+        phase = nextPhase;
+        emit('status', phase);
+      }
+      if (typeof delta.content === 'string') {
+        content += delta.content;
+        if (!c.schema && canWrite && content.trim() && Date.now() >= previewAt + 750) {
+          previewAt = Date.now();
+          // 只显示公开回复字段。推理字段只用于判断进度，不进入事件。
+          emit('preview', content);
+        }
+      }
       for (const t of delta.tool_calls ?? []) {
         const call = (calls[t.index ?? 0] ??= { id: '', function: { name: '', arguments: '' } });
         if (t.id) call.id = t.id;
@@ -132,13 +153,15 @@ export async function callApi(c: AgentCall, m: ApiModel, signal?: AbortSignal): 
     try {
       // 网络抖一下不该让整步白跑：连不上或中途断了，隔几秒再试一次
       const once = async () => {
+        emit('status', '已开始请求模型，等待接口响应');
         const r = await request();
         const isStream = r.ok && (r.headers.get('content-type') ?? '').includes('text/event-stream');
+        if (r.ok) emit('status', isStream ? '已连接模型，等待输出' : '接口已响应，正在接收结果');
         return { r, text: isStream ? await collect(r) : await r.text() };
       };
       const got = await once().catch(async (e) => {
         if (signal?.aborted) throw e;
-        c.onEvent?.('text', `模型 ${m.name} 的接口连接中断，重试一次`);
+        emit('status', `模型 ${m.name} 的接口连接中断，重试一次`);
         await new Promise((r) => setTimeout(r, 3000));
         return once();
       });
@@ -158,7 +181,7 @@ export async function callApi(c: AgentCall, m: ApiModel, signal?: AbortSignal): 
       useTools = false;
       // 要动手的步骤没有工具就什么都做不了，不能悄悄退回
       if (canWrite || canRun) throw fail(`模型 ${m.name} 的接口不支持工具调用（返回 ${res.status}），无法修改文件，请为该步骤更换模型：${body.slice(0, 200)}`);
-      c.onEvent?.('text', `模型 ${m.name} 的接口不支持工具调用，这一步它读不了文件，只能根据给它的内容回答`);
+      emit('status', `模型 ${m.name} 的接口不支持工具调用，这一步它读不了文件，只能根据给它的内容回答`);
       ({ res, body } = await post());
     }
     if (res.status === 400 && jsonMode && !useTools) { jsonMode = false; ({ res, body } = await post()); }
@@ -197,23 +220,29 @@ export async function callApi(c: AgentCall, m: ApiModel, signal?: AbortSignal): 
         if (t.function.name === 'run_command') {
           let a: any = {};
           try { a = JSON.parse(t.function.arguments || '{}'); } catch { /* 下面按缺参数处理 */ }
-          c.onEvent?.('cmd', describeTool('run_command', t.function.arguments));
+          emit('cmd', describeTool('run_command', t.function.arguments));
           result = !canRun ? '出错：这一步不能执行命令'
             : typeof a.command !== 'string' || !a.command.trim() ? '出错：要给出 command'
             : await c.runCommand!(a.command, a.timeout_sec).catch((e) => `出错：${e?.message ?? e}`);
+          const code = /^退出码 \d+(?:（超时）)?/.exec(result)?.[0];
+          if (code) emit('status', `命令结束（${code}）`);
           messages.push({ role: 'tool', tool_call_id: t.id, content: result });
           continue;
         }
         if (browser.length && isBrowserTool(t.function.name)) {
           let a: any = {};
           try { a = JSON.parse(t.function.arguments || '{}'); } catch { /* 参数不是 JSON：按空参数处理，工具自己会报缺什么 */ }
-          c.onEvent?.('tool', `${t.function.name} ${String(a.path ?? a.selector ?? a.script ?? '').slice(0, 60)}`);
+          emit('tool', `${t.function.name} ${String(a.path ?? a.selector ?? a.script ?? '').slice(0, 60)}`);
           messages.push({ role: 'tool', tool_call_id: t.id, content: await runBrowserTool(c.browser!, c.cwd, t.function.name, a) });
           continue;
         }
+        const writing = /^(write|edit)_file$/.test(t.function.name);
+        const description = describeTool(t.function.name, t.function.arguments);
+        if (!writing) emit('tool', description);
         result = await runTool(c.cwd, t.function.name, t.function.arguments, canWrite);
         const wrote = /^(write|edit)_file$/.test(t.function.name) && !result.startsWith('出错');
-        c.onEvent?.(wrote ? 'file' : 'tool', describeTool(t.function.name, t.function.arguments));
+        if (wrote) emit('file', description);
+        else if (writing) emit('status', `写入未完成 · ${description}`);
         messages.push({ role: 'tool', tool_call_id: t.id, content: result });
       }
       if (++rounds >= (canWrite || canRun ? MAX_WRITE_ROUNDS : MAX_TOOL_ROUNDS)) {
@@ -236,6 +265,6 @@ export async function callApi(c: AgentCall, m: ApiModel, signal?: AbortSignal): 
   messages.push({ role: 'assistant', content: text });
   await mkdir(join(HOME, 'sessions'), { recursive: true });
   await writeFile(sessionFile(sessionId), JSON.stringify(messages));
-  c.onEvent?.('text', text.slice(0, 100));
+  emit('text', text);
   return { text, structured, sessionId, costUsd, ...(unpriced ? { unpriced } : {}) };
 }

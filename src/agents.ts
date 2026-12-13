@@ -18,7 +18,7 @@ export type AgentKind = CliKind | (string & {});
 // none：不给工具；read：只读仓库；write：可读写、可执行命令（只在独立工作区里用）
 export type Access = 'none' | 'read' | 'write';
 
-export type AgentEventKind = 'tool' | 'cmd' | 'file' | 'text';
+export type AgentEventKind = 'tool' | 'cmd' | 'file' | 'text' | 'status' | 'preview';
 
 export interface AgentCall {
   agent: AgentKind;

@@ -304,7 +304,10 @@ ${parts.join('\n\n') || '（还没有产出）'}`;
           this.push(id, true);
         }),
       progress: (_s, ev) => {
-        l.log.push(ev);
+        const last = l.log.at(-1);
+        if (ev.kind === 'preview' && last?.kind === 'preview' && last.stage === ev.stage && last.label === ev.label) {
+          l.log[l.log.length - 1] = ev;
+        } else l.log.push(ev);
         if (l.log.length > MAX_LOG) l.log.splice(0, l.log.length - MAX_LOG);
         this.push(id);
       },

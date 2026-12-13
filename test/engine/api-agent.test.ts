@@ -418,6 +418,7 @@ test('API 服务商：一把密钥下面挂多个模型；重名时前面带上A
 });
 
 test('流式返回：一段段的文字和工具调用拼回完整的一轮；用量取最后给的', async () => {
+  let sendingResponse = false;
   const sse = createServer((req, res) => {
     let body = '';
     req.on('data', (d) => { body += d; });
@@ -429,11 +430,18 @@ test('流式返回：一段段的文字和工具调用拼回完整的一轮；�
         send({ choices: [{ delta: { tool_calls: [{ index: 0, id: 'c1', function: { name: 'read_file', arguments: '{"pa' } }] } }] });
         send({ choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: 'th":"a.txt"}' } }] } }] });
       } else {
+        sendingResponse = true;
+        send({ choices: [{ delta: { reasoning_content: 'PRIVATE_REASONING_TEST' } }] });
         send({ choices: [{ delta: { content: '文件里写的是' } }] });
-        send({ choices: [{ delta: { content: '：你好' } }] });
       }
-      send({ choices: [], usage: { prompt_tokens: 2000, completion_tokens: 100, prompt_tokens_details: { cached_tokens: 1500 } } });
-      res.end('data: [DONE]\n\n');
+      const finish = () => {
+        if (sendingResponse) send({ choices: [{ delta: { content: '：你好' } }] });
+        sendingResponse = false;
+        send({ choices: [], usage: { prompt_tokens: 2000, completion_tokens: 100, prompt_tokens_details: { cached_tokens: 1500 } } });
+        res.end('data: [DONE]\n\n');
+      };
+      if (sendingResponse) setTimeout(finish, 150);
+      else finish();
     });
   });
   await new Promise<void>((r) => sse.listen(0, '127.0.0.1', r));
@@ -441,8 +449,16 @@ test('流式返回：一段段的文字和工具调用拼回完整的一轮；�
   writeFileSync(join(dir, 'a.txt'), '你好');
   registerApiModels([{ name: 'streamer', baseUrl: `http://127.0.0.1:${(sse.address() as AddressInfo).port}/v1`, model: 'x', keyEnv: 'TEST_API_KEY', priceIn: 1, priceOut: 2, priceCached: 0.1 }]);
   try {
-    const r = await callAgent({ agent: 'streamer', cwd: dir, access: 'read', prompt: '读一下 a.txt' } as any);
+    const events: string[] = [];
+    const r = await callAgent({
+      agent: 'streamer', cwd: dir, access: 'write', prompt: '读一下 a.txt',
+      onEvent: (kind, text) => events.push(`${kind}:${text}${sendingResponse ? ':live' : ''}`),
+    });
     assert.equal(r.text, '文件里写的是：你好');
+    assert.ok(events.includes('tool:读 a.txt'));
+    assert.ok(events.includes('status:模型正在处理请求:live'));
+    assert.ok(events.includes('preview:文件里写的是:live'));
+    assert.ok(events.every((event) => !event.includes('PRIVATE_REASONING_TEST')));
     // 命中缓存的 1500 个输入按缓存价算，不按全价
     assert.ok(Math.abs(r.costUsd! - 2 * (500 * 1 + 1500 * 0.1 + 100 * 2) / 1e6) < 1e-12);
     assert.equal(r.unpriced, undefined);
