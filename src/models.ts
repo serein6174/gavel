@@ -15,6 +15,8 @@ export interface ApiModel {
   // 每百万 token 的美元价格，写了才能统计花费
   priceIn?: number;
   priceOut?: number;
+  // 命中缓存的输入按这个价算；不写就和普通输入一个价
+  priceCached?: number;
 }
 
 export interface ModelInfo {
@@ -62,7 +64,7 @@ export interface ApiProvider {
   keyEnc?: string;
   vendor?: string;
   // id：发给接口的模型名；name：自己起的名字，选模型时显示它（不写就用 id）
-  models: { id: string; name?: string; priceIn?: number; priceOut?: number }[];
+  models: { id: string; name?: string; priceIn?: number; priceOut?: number; priceCached?: number }[];
 }
 
 // API 服务商下面的模型在选模型时叫什么：一般就是模型名；和别处重名时前面加上API 服务商的名字
@@ -90,7 +92,7 @@ export function registerApiModels(list: ApiModel[] = [], providers: ApiProvider[
     p.models.forEach((m, i) => {
       const name = aliases.get(p)![i];
       if (models.has(name)) return;
-      models.set(name, { name, vendor: p.vendor ?? p.name, tools: false, api: { name, baseUrl: p.baseUrl, model: m.id, keyEnv: p.keyEnv, keyEnc: p.keyEnc, vendor: p.vendor ?? p.name, priceIn: m.priceIn, priceOut: m.priceOut } });
+      models.set(name, { name, vendor: p.vendor ?? p.name, tools: false, api: { name, baseUrl: p.baseUrl, model: m.id, keyEnv: p.keyEnv, keyEnc: p.keyEnc, vendor: p.vendor ?? p.name, priceIn: m.priceIn, priceCached: m.priceCached, priceOut: m.priceOut } });
     });
   }
 }
@@ -121,6 +123,7 @@ export function cleanApiModel(m: Partial<ApiModel>): ApiModel {
     ...((m.vendor ?? '').trim() ? { vendor: m.vendor!.trim() } : {}),
     ...(price(m.priceIn, '输入价格') !== undefined ? { priceIn: price(m.priceIn, '输入价格') } : {}),
     ...(price(m.priceOut, '输出价格') !== undefined ? { priceOut: price(m.priceOut, '输出价格') } : {}),
+    ...(price(m.priceCached, '缓存命中价格') !== undefined ? { priceCached: price(m.priceCached, '缓存命中价格') } : {}),
   };
 }
 
@@ -142,7 +145,7 @@ export function cleanProvider(p: Partial<ApiProvider>): ApiProvider {
   }).filter((m) => m.id && !seen.has(m.id) && seen.add(m.id));
   for (const m of list) {
     if (m.name && (m.name.length > 40 || /[\s/]/.test(m.name))) throw new Error(`模型 ${m.id} 的显示名称不能超过 40 个字，不能带空格和 /`);
-    for (const k of ['priceIn', 'priceOut'] as const) if (m[k] !== undefined && !(Number(m[k]) >= 0)) throw new Error(`模型 ${m.id} 的价格要填不小于 0 的数字`);
+    for (const k of ['priceIn', 'priceOut', 'priceCached'] as const) if (m[k] !== undefined && !(Number(m[k]) >= 0)) throw new Error(`模型 ${m.id} 的价格要填不小于 0 的数字`);
   }
   return { name, baseUrl, keyEnv, ...(p.keyEnc ? { keyEnc: p.keyEnc } : {}), ...((p.vendor ?? '').trim() ? { vendor: p.vendor!.trim() } : {}), models: list };
 }

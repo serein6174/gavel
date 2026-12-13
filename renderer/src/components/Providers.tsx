@@ -32,7 +32,7 @@ export function Providers() {
   });
   const setModels = (p: ProviderView, ids: string[]) => run(() => api.saveProvider({
     name: p.name, baseUrl: p.baseUrl, keyEnv: p.keyEnv, vendor: p.vendor,
-    models: ids.map((id) => p.models.find((m) => m.id === id) ?? { id }).map(({ id, name, priceIn, priceOut }: any) => ({ id, name, priceIn, priceOut })),
+    models: ids.map((id) => p.models.find((m) => m.id === id) ?? { id }).map(({ id, name, priceIn, priceOut, priceCached }: any) => ({ id, name, priceIn, priceOut, priceCached })),
   }));
   // 给模型起一个显示名称；留空或和原名一样就是不起
   const renameModel = (p: ProviderView, id: string, name: string) => run(() => api.saveProvider({

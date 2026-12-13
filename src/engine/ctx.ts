@@ -114,6 +114,10 @@ export async function agent(
   }
 }
 
+// 会拉起图形界面的命令：浏览器和驱动浏览器的工具、macOS 的 open / osascript、直接执行 .app 里的程序、Linux / Windows 的打开命令
+// 只认工具和程序的名字，不认 webkit、safari 这类词：它们在样式表和代码里很常见，搜一下就会被误拦
+export const GUI_COMMAND = /\b(playwright|puppeteer|selenium|chromedriver|geckodriver|chromium|google-chrome|msedge|osascript|xdg-open|simctl)\b|(^|[;&|]\s*)(open|start)\s|\.app\/Contents\/MacOS\//i;
+
 // 替走接口的模型执行命令。有沙箱就在沙箱里直接跑（只能写工作目录、不能联网）；
 // 没有沙箱（Windows，或者没装 codex）就每条命令先问你。
 async function commandRunner(ctx: Ctx, stage: StageSpec, cwd: string): Promise<Pick<AgentCall, 'runCommand' | 'runCommandNote'>> {
@@ -124,6 +128,8 @@ async function commandRunner(ctx: Ctx, stage: StageSpec, cwd: string): Promise<P
   };
   const runCommand = async (command: string, timeoutSec?: number): Promise<string> => {
     const ms = Math.max(1, Math.min(1800, Math.floor(timeoutSec ?? 300))) * 1000;
+    // 带界面的程序不替它起：会在用户屏幕上弹窗，沙箱里多半还起不来、直接崩溃
+    if (GUI_COMMAND.test(command)) return '出错：不能启动浏览器、模拟器或其他带界面的程序（包括 Playwright、Puppeteer 这类会拉起浏览器的工具）。界面相关的检查请改用不需要浏览器的办法，比如直接检查文件内容、给逻辑写单元测试。';
     if (sandboxed) return report(await runSandboxed(cwd, command, ms));
     if (!ctx.run.allowModelCommands) {
       const ans = await ask(ctx, stage, {

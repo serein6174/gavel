@@ -108,7 +108,7 @@ export interface ProviderView {
   keyEnv: string;
   vendor?: string;
   // id：发给接口的模型名；name：自己起的显示名称；alias：选模型时实际看到的名字（重名时前面带服务商）
-  models: { id: string; name?: string; alias: string; priceIn?: number; priceOut?: number }[];
+  models: { id: string; name?: string; alias: string; priceIn?: number; priceOut?: number; priceCached?: number }[];
   key: 'saved' | 'env' | 'none';
 }
 
@@ -139,7 +139,7 @@ export interface GavelApi {
   // API 服务商：一个地址一把密钥，下面挂多个模型
   listProviders(): Promise<ProviderView[]>;
   // original：改名时给出原来的名字；key：新填的密钥，不传就保留原来的
-  saveProvider(p: Omit<ProviderView, 'key' | 'models'> & { models: { id: string; name?: string; priceIn?: number; priceOut?: number }[] }, key?: string, original?: string): Promise<void>;
+  saveProvider(p: Omit<ProviderView, 'key' | 'models'> & { models: { id: string; name?: string; priceIn?: number; priceOut?: number; priceCached?: number }[] }, key?: string, original?: string): Promise<void>;
   removeProvider(name: string): Promise<void>;
   // 向接口要它有哪些模型
   fetchProviderModels(name: string): Promise<string[]>;

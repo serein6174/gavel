@@ -81,6 +81,8 @@ try {
       if (key === lastKey) { await sleep(3000); continue; }
       lastKey = key;
       await open(); await shot(c.title);
+      // 预算是用户定的上限：到了就停下，不替他追加
+      if (/预算上限/.test(c.title)) { log(`到了预算上限，停下：${c.title}`); break; }
       const has = (k) => c.actions.some((a) => a.key === k);
       let ans = { key: 'y' };
       if (/无法按要求修复/.test(c.title)) ans = { key: 'r', text: sc.onBlocked ?? '按你列的第一个办法处理。' };

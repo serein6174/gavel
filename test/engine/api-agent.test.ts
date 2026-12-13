@@ -417,20 +417,27 @@ test('流式返回：一段段的文字和工具调用拼回完整的一轮；�
         send({ choices: [{ delta: { content: '文件里写的是' } }] });
         send({ choices: [{ delta: { content: '：你好' } }] });
       }
-      send({ choices: [], usage: { prompt_tokens: 2000, completion_tokens: 100 } });
+      send({ choices: [], usage: { prompt_tokens: 2000, completion_tokens: 100, prompt_tokens_details: { cached_tokens: 1500 } } });
       res.end('data: [DONE]\n\n');
     });
   });
   await new Promise<void>((r) => sse.listen(0, '127.0.0.1', r));
   const dir = mkdtempSync(join(tmpdir(), 'gavel-sse-'));
   writeFileSync(join(dir, 'a.txt'), '你好');
-  registerApiModels([{ name: 'streamer', baseUrl: `http://127.0.0.1:${(sse.address() as AddressInfo).port}/v1`, model: 'x', keyEnv: 'TEST_API_KEY', priceIn: 1, priceOut: 2 }]);
+  registerApiModels([{ name: 'streamer', baseUrl: `http://127.0.0.1:${(sse.address() as AddressInfo).port}/v1`, model: 'x', keyEnv: 'TEST_API_KEY', priceIn: 1, priceOut: 2, priceCached: 0.1 }]);
   try {
     const r = await callAgent({ agent: 'streamer', cwd: dir, access: 'read', prompt: '读一下 a.txt' } as any);
     assert.equal(r.text, '文件里写的是：你好');
-    assert.equal(r.costUsd, 2 * (2000 * 1 + 100 * 2) / 1e6);
+    // 命中缓存的 1500 个输入按缓存价算，不按全价
+    assert.ok(Math.abs(r.costUsd! - 2 * (500 * 1 + 1500 * 0.1 + 100 * 2) / 1e6) < 1e-12);
   } finally {
     sse.close();
     registerApiModels([{ name: 'deepseek', baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1/`, model: 'deepseek-chat', keyEnv: 'TEST_API_KEY', priceIn: 1, priceOut: 2 }]);
   }
+});
+
+test('会拉起图形界面的命令不替模型执行；样式表里常见的词不误拦', async () => {
+  const { GUI_COMMAND } = await import('../../src/engine/ctx.ts');
+  for (const c of ['npx playwright test', 'node -e "require(\'puppeteer\')"', 'open index.html', 'cd x && open .', '"$HOME/Library/Caches/ms-playwright/webkit-2370/Playwright.app/Contents/MacOS/Playwright" --inspector-pipe', 'osascript -e "tell app"']) assert.ok(GUI_COMMAND.test(c), c);
+  for (const c of ['node --test', 'grep -rn "-webkit-" style.css', 'grep -n "safari" README.md', 'cat open-issues.md', 'npm run start-check', 'node scripts/openapi.js']) assert.ok(!GUI_COMMAND.test(c), c);
 });
