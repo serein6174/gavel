@@ -131,8 +131,8 @@ export const docsPack: Pack = {
   name: 'docs',
   label: '写文档',
   workspace: 'folder',
-  // 成稿是文本文件：拍板和复核时直接看原文
-  preview: (f) => /\.(md|markdown|txt)$/i.test(f),
+  // 成稿是文稿：拍板和复核时直接看原文（docx 会取出里面的文字）
+  preview: (f) => /\.(md|markdown|txt|docx)$/i.test(f),
   types: {
     text: { label: '需求', file: 'text.md', view: 'markdown' },
     brief: { label: '写作简报', short: '简报', file: 'brief.md', view: 'markdown', schema: briefSchema, render: renderBrief },

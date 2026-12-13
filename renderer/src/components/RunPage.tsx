@@ -15,20 +15,25 @@ export function RunPage({ run }: { run: RunView }) {
   const current = run.stages.find((s) => s.id === run.stage);
   // 主笔动过手之后才有工作区可看
   const hasWorkspace = run.stages.some((s) => s.kind === 'execute' && s.status !== 'pending');
-  // 正在占满整个区域看哪一步的产出（长文稿、方案、代码改动不适合挤在线程的小框里）
-  const [viewing, setViewing] = useState<string | null>(null);
-  // 当前这张卡片是占满了看，还是收在线程里。null：按卡片的内容自动定
-  const [reading, setReading] = useState<boolean | null>(null);
+  // 侧栏里在看什么：'card' 是当前这张卡片要看的东西，其余是某一步当时的产出；null 是没开
+  const [pane, setPane] = useState<string | null>(null);
+  // 侧栏占满整个区域（对比两份方案、编辑时地方要大）
+  const [wide, setWide] = useState(false);
+  // 占满之后直接进入哪个编辑动作
+  const [editKey, setEditKey] = useState<string | undefined>();
   const bottom = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
-  // 换了一张卡片，回到自动
-  useEffect(() => { setReading(null); setViewing(null); }, [run.card?.title, run.stage]);
-  const cardFull = !!run.card && !viewing && (reading ?? wantsRoom(run.card));
-  // 点流程图上的一步：当前这一步回到它的卡片，其余的打开那一步的产出
+  const card = run.card;
+  // 来了一张有东西要看的卡片：侧栏自动打开
+  useEffect(() => { setPane(card && wantsRoom(card) ? 'card' : null); setWide(false); setEditKey(undefined); }, [card?.title, run.stage]);
+  const showCard = pane === 'card' && !!card;
+  // 点流程图上的一步：当前这一步看它的卡片，其余的看那一步当时的产出；再点一次关上
   const onView = (id: string) => {
-    if (id === run.stage && run.card) { setViewing(null); setReading(null); return; }
-    setViewing((v) => (v === id ? null : id));
+    const target = id === run.stage && card ? 'card' : id;
+    setWide(false);
+    setPane((p) => (p === target ? null : target));
   };
+  const close = () => { setPane(null); setWide(false); setEditKey(undefined); };
 
   // 有新内容时跟到底；用户往上翻了就不再跟
   useEffect(() => { if (follow.current) bottom.current?.scrollIntoView({ block: 'end' }); },
@@ -50,21 +55,19 @@ export function RunPage({ run }: { run: RunView }) {
       {/* 老版本的主进程还没有给流程结构时先不画 */}
       {run.outline?.length > 0 && (
         <div className="border-b border-line px-5 pt-3">
-          <Flow outline={run.outline} live={{ stages: run.stages, current: run.stage, status: run.status, roles: run.roles, viewing: viewing ?? undefined, onView }} />
+          <Flow outline={run.outline} live={{ stages: run.stages, current: run.stage, status: run.status, roles: run.roles, viewing: pane && pane !== 'card' ? pane : undefined, onView }} />
         </div>
       )}
 
-      {viewing ? (
-        <Reader run={run} stage={viewing} onClose={() => setViewing(null)} />
-      ) : cardFull ? (
-        <div className="min-h-0 flex-1"><CardPanel run={run} card={run.card!} full onFull={setReading} /></div>
-      ) : (
-        <>
+      <div className="flex min-h-0 flex-1">
+        {/* 侧栏占满的时候线程让位 */}
+        <div className={`min-w-0 flex-1 flex-col ${pane && wide ? 'hidden' : 'flex'}`}>
       <div className="min-h-0 flex-1 overflow-y-auto" onScroll={(e) => { const el = e.currentTarget; follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; }}>
           <div className="mx-auto max-w-[880px] space-y-6 px-7 pb-6 pt-6">
             <Bubble text={run.request} />
             {shown.map((s) => (
-              <StageBlock key={s.id} run={run} stage={s} isCurrent={s.id === run.stage} onOpen={() => setViewing(s.id)} onFull={setReading} />
+              <StageBlock key={s.id} run={run} stage={s} isCurrent={s.id === run.stage} onOpen={() => { setWide(false); setPane(s.id); }}
+                cardProps={{ compact: !!card && wantsRoom(card), onOpen: () => setPane('card'), onWide: (key) => { setPane('card'); setWide(true); setEditKey(key); } }} />
             ))}
 
             {run.status === 'done' && <Note text={run.workspaceKind === 'folder'
@@ -91,8 +94,37 @@ export function RunPage({ run }: { run: RunView }) {
           </div>
         </div>
           <Composer run={run} current={current} />
-        </>
-      )}
+        </div>
+
+        {pane && (
+          <aside data-pane className={`flex min-h-0 flex-col ${wide ? 'min-w-0 flex-1' : 'w-[48%] min-w-[380px] max-w-[780px] border-l border-line'}`}>
+            {showCard && wide ? (
+              <CardPanel run={run} card={card!} full onFull={() => { setWide(false); setEditKey(undefined); }} autoEdit={editKey} />
+            ) : showCard ? (
+              <>
+                <PaneHead title={card!.title.replace(/^拍板：/, '')} sub="等你拍板，按钮在左边" wide={wide} onWide={() => setWide(true)} onClose={close} />
+                <div className="min-h-0 flex-1"><Artifacts artifacts={card!.artifacts} /></div>
+              </>
+            ) : (
+              <Reader run={run} stage={pane} wide={wide} onWide={() => setWide(!wide)} onClose={close} />
+            )}
+          </aside>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// 侧栏顶上的一行：在看什么、占满、关上
+function PaneHead({ title, sub, wide, onWide, onClose }: { title: string; sub?: string; wide: boolean; onWide: () => void; onClose: () => void }) {
+  const btn = 'rounded-md px-2 py-0.5 text-xs text-mute hover:bg-panel2 hover:text-ink';
+  return (
+    <div className="flex shrink-0 items-center gap-2 border-b border-line px-4 py-2">
+      <span className="truncate font-semibold">{title}</span>
+      {sub && <span className="truncate text-xs text-mute">{sub}</span>}
+      <span className="flex-1" />
+      <button className={btn} onClick={onWide}>{wide ? '收回侧栏' : '占满'}</button>
+      <button className={btn} title="关上侧栏" onClick={onClose}>关闭</button>
     </div>
   );
 }
@@ -114,7 +146,7 @@ function Activity({ ev }: { ev: ProgressEvent }) {
 }
 
 // 线程里的一步：谁做的、做了什么、产出（折着）、要你定的卡片
-function StageBlock({ run, stage, isCurrent, onOpen, onFull }: { run: RunView; stage: StageView; isCurrent: boolean; onOpen: () => void; onFull: (full: boolean) => void }) {
+function StageBlock({ run, stage, isCurrent, onOpen, cardProps }: { run: RunView; stage: StageView; isCurrent: boolean; onOpen: () => void; cardProps: { compact: boolean; onOpen: () => void; onWide: (editKey: string) => void } }) {
   const log = run.log.filter((e) => e.stage === stage.id);
   const notices = run.notices.filter((n) => n.stage === stage.id);
   const running = isCurrent && run.status === 'running';
@@ -136,26 +168,23 @@ function StageBlock({ run, stage, isCurrent, onOpen, onFull }: { run: RunView; s
       {notices.slice(-3).map((n, i) => <div key={i} className="mt-1.5"><Note text={n.text} tone={n.level === 'error' ? 'text-bad' : n.level === 'warn' ? 'text-warn' : 'text-mute'} /></div>)}
 
       {hasOutput && !card && <button className="mt-1 text-[13px] text-mute hover:text-ink" onClick={onOpen}>▸ 查看产出</button>}
-      {card && <div className="mt-2"><CardPanel run={run} card={card} onFull={onFull} /></div>}
+      {card && <div className="mt-2"><CardPanel run={run} card={card} {...cardProps} /></div>}
     </div>
   );
 }
 
-// 占满整个区域看某一步的产出
-function Reader({ run, stage, onClose }: { run: RunView; stage: string; onClose: () => void }) {
+// 侧栏里看某一步当时的产出
+function Reader({ run, stage, wide, onWide, onClose }: { run: RunView; stage: string; wide: boolean; onWide: () => void; onClose: () => void }) {
   const [data, setData] = useState<StageArtifacts | null>(null);
   useEffect(() => { setData(null); api.stageArtifacts(run.id, stage).then(setData); }, [run.id, stage]);
   const name = run.stages.find((s) => s.id === stage)?.name ?? stage;
   return (
     <div data-output={stage} className="flex min-h-0 flex-1 flex-col">
-      <div className="flex items-center gap-3 border-b border-line px-4 py-2">
-        <h2 className="font-semibold">{name}<span className="ml-2 text-[13px] font-normal text-mute">当时的产出</span></h2>
-        <span className="flex-1" />
-        <button className="rounded-md px-2 py-0.5 text-xs text-mute hover:bg-panel2 hover:text-ink" onClick={onClose}>回到线程</button>
-      </div>
+      <PaneHead title={name} sub="当时的产出" wide={wide} onWide={onWide} onClose={onClose} />
       <div className="min-h-0 flex-1">
         {!data ? <div className="p-5 text-[13px] text-mute">加载中…</div>
-          : data.artifacts.length ? <Artifacts artifacts={data.artifacts} layout={data.layout} />
+          // 并排对比要地方：占满了才并排，侧栏里用标签页切换
+          : data.artifacts.length ? <Artifacts artifacts={data.artifacts} layout={wide ? data.layout : undefined} />
           : <div className="p-5 text-[13px] text-mute">这一步还没有产出</div>}
       </div>
     </div>

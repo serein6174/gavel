@@ -20,7 +20,8 @@ try {
   await page.waitForTimeout(800);
   await page.screenshot({ path: join(out, 'c6-editor.png') });
   await click('放弃修改'); step('discard');
-  await page.waitForSelector('h2:has-text("拍板：方向简报")'); step('back to card');
+  // 编辑时卡片占满了整个区域，线程里那一张是藏起来的，所以只认看得见的那张
+  await page.waitForSelector('h2:has-text("拍板：方向简报"):visible'); step('back to card');
   console.log('edit OK');
 } finally {
   await app.close();

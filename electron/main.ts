@@ -4,6 +4,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import { callAgent, killAll } from '../src/agents.ts';
 import type { Answer } from '../src/desk.ts';
+import { docxToHtml, isDocx } from '../src/doc-text.ts';
 import { convertLegacy } from '../src/legacy.ts';
 import { cleanApiModel, cleanProvider, modelInfo, modelNames, providerAliases, type ApiModel, type ApiProvider } from '../src/models.ts';
 import { codePack } from '../src/packs/code/index.ts';
@@ -129,6 +130,10 @@ const workspaceKind = async (templateId: string) => {
 ipcMain.handle('workspace:inspect', async (_e, path: string, templateId: string) => inspectWorkspace(path, await workspaceKind(templateId)));
 ipcMain.handle('workspace:init', async (_e, path: string, templateId: string) => initWorkspace(path, await workspaceKind(templateId)));
 ipcMain.handle('file:read', (_e, p: string) => readFile(guardPath(p), 'utf8'));
+ipcMain.handle('file:preview', async (_e, p: string) => {
+  const file = guardPath(p);
+  return isDocx(file) ? { kind: 'html', content: await docxToHtml(file) } : { kind: 'text', content: await readFile(file, 'utf8') };
+});
 ipcMain.handle('file:write', (_e, p: string, content: string) => writeFile(guardPath(p), content));
 ipcMain.handle('shell:open', (_e, p: string) => shell.openPath(guardPath(p)));
 ipcMain.handle('settings:get', async () => {

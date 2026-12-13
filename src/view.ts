@@ -161,6 +161,8 @@ export interface GavelApi {
   // 把缺的补上。调用前要先让用户确认
   initWorkspace(path: string, templateId: string): Promise<void>;
   readFile(path: string): Promise<string>;
+  // 预览一个文档：docx 转成网页片段，其余的原样给文本
+  previewFile(path: string): Promise<{ kind: 'html' | 'text'; content: string }>;
   writeFile(path: string, content: string): Promise<void>;
   openPath(path: string): Promise<void>;
   getSettings(): Promise<Settings & { env: { claudeConfigDir?: string } }>;

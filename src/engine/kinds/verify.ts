@@ -1,6 +1,7 @@
 // 逐项复核：另一个模型只读地检查改动，每条结论给证据；可以跑命令，但不许留下痕迹。
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { readDocText } from '../../doc-text.ts';
 import { renderPrompt } from '../../packs/types.ts';
 import { attemptDir, iterOf, outputFile } from '../../state.ts';
 import { addTodo } from '../../todos.ts';
@@ -19,7 +20,7 @@ export const verify: KindHandler = {
     const texts: string[] = [];
     let size = 0;
     for (const f of ctx.pack.preview ? (await ws.changedFiles()).filter(ctx.pack.preview) : []) {
-      const body = await read(join(ws.workPath(), f));
+      const body = await readDocText(join(ws.workPath(), f));
       if ((size += body.length) > 200_000) { texts.push(`## ${f}\n（太长，没有放进来，请直接读文件）`); continue; }
       texts.push(`## ${f}\n${body}`);
     }

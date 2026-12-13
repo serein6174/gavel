@@ -48,14 +48,25 @@ export function Artifacts({ artifacts, layout, version = 0 }: { artifacts: Artif
 // 有文稿、方案、代码改动要看的卡片，默认占满整个区域来读；只有几行内容的卡片留在线程里
 export const wantsRoom = (card: DecisionCard) => card.artifacts.some((a) => a.kind === 'markdown' || a.kind === 'diff' || a.kind === 'review');
 
-// full：占满整个区域（阅读模式）。onFull：在「占满」和「收回线程」之间切换
-export function CardPanel({ run, card, full = false, onFull }: { run: RunView; card: DecisionCard; full?: boolean; onFull?: (full: boolean) => void }) {
+// 决策卡有三种样子：
+// - 默认：线程里的一块，内容也在里面（只有几行内容的卡片）
+// - compact：线程里只留标题和按钮，要看的东西放在旁边的侧栏里
+// - full：占满整个区域，内容和按钮都在（要对比、要编辑时）
+// onOpen：打开侧栏；onWide：编辑需要地方，要求占满；autoEdit：一出来就进入某个编辑动作
+export function CardPanel({ run, card, full = false, compact = false, onFull, onOpen, onWide, autoEdit }: {
+  run: RunView; card: DecisionCard; full?: boolean; compact?: boolean;
+  onFull?: (full: boolean) => void; onOpen?: () => void; onWide?: (editKey: string) => void; autoEdit?: string;
+}) {
   const [pending, setPending] = useState<Pending | null>(null);
   const [editing, setEditing] = useState<{ action: Action; content: string } | null>(null);
   const [version, setVersion] = useState(0);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => { setPending(null); setEditing(null); setBusy(false); }, [card]);
+  useEffect(() => {
+    const action = autoEdit ? card.actions.find((a) => a.key === autoEdit) : undefined;
+    if (action?.editPath) api.readFile(action.editPath).then((content) => setEditing({ action, content }));
+  }, [autoEdit]);
 
   const submit = async (a: Answer) => {
     setBusy(true);
@@ -66,6 +77,8 @@ export function CardPanel({ run, card, full = false, onFull }: { run: RunView; c
     if (action.danger && !confirm(`确定「${action.label}」？`)) return;
     // 带原因标签的动作先展开，让你顺手点一个原因（可以不点）
     if (!action.input && !action.reasons?.length) return submit({ key: action.key });
+    // 线程里地方不够编辑：交给外面换成占满的样子再开始
+    if (action.input === 'edit' && compact && onWide) return onWide(action.key);
     if (action.input === 'edit') return setEditing({ action, content: await api.readFile(action.editPath!) });
     setPending({ action, text: '', issues: card.issues ?? [] });
   };
@@ -92,11 +105,12 @@ export function CardPanel({ run, card, full = false, onFull }: { run: RunView; c
   // 线程里的一块时：并排对比和编辑要固定高度（两边各自滚动）；其余的内容多高就多高，太长才在里面滚
   const fixed = !!editing || (card.layout === 'compare' && card.artifacts.length === 2) || card.artifacts.some((a) => a.kind === 'diff');
   return (
-    <div data-card className={full ? 'flex h-full flex-col' : `flex flex-col overflow-hidden rounded-xl border border-accent-dim ${fixed ? 'h-[min(520px,62vh)]' : ''}`}>
+    <div data-card className={full ? 'flex h-full flex-col' : `flex flex-col overflow-hidden rounded-xl border border-accent-dim ${fixed && !compact ? 'h-[min(520px,62vh)]' : ''}`}>
       <div className={`flex items-center gap-3 border-b border-line px-4 py-2 ${full ? '' : 'bg-panel2'}`}>
         <h2 className="font-semibold">{editing ? `编辑：${editing.action.label.replace(/^(直接)?编辑/, '')}` : card.title}</h2>
         <span className="flex-1" />
-        {onFull && (card.artifacts.length > 0 || editing) && <button className="rounded-md px-2 py-0.5 text-xs text-mute hover:bg-panel2 hover:text-ink" onClick={() => onFull(!full)}>{full ? '收回线程' : '展开阅读'}</button>}
+        {full && onFull && <button className="rounded-md px-2 py-0.5 text-xs text-mute hover:bg-panel2 hover:text-ink" onClick={() => onFull(false)}>收回侧栏</button>}
+        {compact && onOpen && <button className="rounded-md px-2 py-0.5 text-xs text-mute hover:bg-bg hover:text-ink" onClick={onOpen}>在侧栏里看</button>}
       </div>
       {card.why && !editing && (
         <div className="shrink-0 border-b border-line px-4 py-2 text-[13px] text-warn">
@@ -105,11 +119,11 @@ export function CardPanel({ run, card, full = false, onFull }: { run: RunView; c
       )}
       {showSummary && !editing && <pre className="max-h-32 shrink-0 overflow-auto whitespace-pre-wrap border-b border-line px-4 py-2 font-mono text-xs text-mute">{card.summary}</pre>}
 
-      <div className={full || fixed ? 'min-h-0 flex-1' : 'max-h-[62vh] overflow-y-auto'}>
+      {!compact && <div className={full || fixed ? 'min-h-0 flex-1' : 'max-h-[62vh] overflow-y-auto'}>
         {editing
           ? <Editor value={editing.content} onChange={(content) => setEditing({ ...editing, content })} />
           : <Artifacts artifacts={card.artifacts} layout={card.layout} version={version} />}
-      </div>
+      </div>}
 
       {pending && (
         <div className="border-t border-line bg-panel2 p-4">

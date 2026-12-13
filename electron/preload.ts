@@ -32,6 +32,7 @@ const api: GavelApi = {
   inspectWorkspace: (path, templateId) => ipcRenderer.invoke('workspace:inspect', path, templateId),
   initWorkspace: (path, templateId) => ipcRenderer.invoke('workspace:init', path, templateId),
   readFile: (p) => ipcRenderer.invoke('file:read', p),
+  previewFile: (p) => ipcRenderer.invoke('file:preview', p),
   writeFile: (p, content) => ipcRenderer.invoke('file:write', p, content),
   openPath: (p) => ipcRenderer.invoke('shell:open', p),
   getSettings: () => ipcRenderer.invoke('settings:get'),
