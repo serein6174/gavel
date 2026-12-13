@@ -6,6 +6,7 @@ import { callAgent, type Access, type AgentCall, type AgentKind, type AgentResul
 import { browserAvailable } from '../browser-tools.ts';
 import { modelInfo } from '../models.ts';
 import { runSandboxed, sandboxAvailable } from '../sandbox.ts';
+import { isWin } from '../platform.ts';
 import type { Action, Answer, DecisionCard, Desk } from '../desk.ts';
 import type { ArtifactType, Pack } from '../packs/types.ts';
 import {
@@ -143,9 +144,9 @@ function envNote(ctx: Ctx, browser = false): string {
 export const GUI_COMMAND = /\b(playwright|puppeteer|selenium|chromedriver|geckodriver|chromium|google-chrome|msedge|osascript|xdg-open|simctl)\b|(^|[;&|]\s*)(open|start)\s|\.app\/Contents\/MacOS\//i;
 
 // 替走接口的模型执行命令。有沙箱就在沙箱里直接跑（只能写工作目录、不能联网）；
-// 没有沙箱（Windows，或者没装 codex）就每条命令先问你。
+// 沙箱不可用时由用户决定是否允许直接执行。
 async function commandRunner(ctx: Ctx, stage: StageSpec, cwd: string): Promise<Pick<AgentCall, 'runCommand' | 'runCommandNote'>> {
-  const sandboxed = await sandboxAvailable();
+  const sandboxed = await sandboxAvailable(cwd);
   const report = (r: { code: number; output: string }) => {
     const tail = r.output.trimEnd().slice(-12_000);
     return `退出码 ${r.code}${r.code === 124 ? '（超时）' : ''}\n${tail || '（没有输出）'}`;
@@ -158,7 +159,7 @@ async function commandRunner(ctx: Ctx, stage: StageSpec, cwd: string): Promise<P
     if (!ctx.run.allowModelCommands) {
       const ans = await ask(ctx, stage, {
         title: `「${stage.name}」的模型请求执行一条命令`,
-        summary: `${command}\n\n执行位置：${cwd}\n本机没有可用的沙箱，命令将直接在系统中运行，因此需要你确认。`,
+        summary: `${command}\n\n执行位置：${cwd}\nGavel 未能在此目录启用命令沙箱。允许后，命令会以当前用户权限在系统中运行。`,
         artifacts: [],
         actions: [
           { key: 'y', label: '允许本次' },
@@ -174,9 +175,9 @@ async function commandRunner(ctx: Ctx, stage: StageSpec, cwd: string): Promise<P
   };
   return {
     runCommand,
-    runCommandNote: sandboxed
+    runCommandNote: (isWin ? `请使用 ${sandboxed ? 'PowerShell' : 'cmd.exe'} 命令语法。\n` : '') + (sandboxed
       ? '命令在沙箱里执行：只能写当前工作目录和临时目录，不能联网（所以装依赖、下载东西会失败）。'
-      : '每条命令执行前都要用户同意，所以只跑必要的；被拒绝了就换个办法。',
+      : '命令执行前需要用户同意，所以只跑必要的；被拒绝了就换个办法。'),
   };
 }
 

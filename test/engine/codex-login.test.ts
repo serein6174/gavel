@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { checkEnv, loginCodex } from '../../electron/env.ts';
 import { commands } from '../../src/agents.ts';
+import { runSandboxed, sandboxAvailable } from '../../src/sandbox.ts';
 
 test('通过同一个 CLI 检测版本、启动登录并重新读取认证状态', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'gavel codex '));
@@ -51,6 +52,37 @@ test('通过同一个 CLI 检测版本、启动登录并重新读取认证状态
     assert.equal(after?.loginStatus, 'Logged in using ChatGPT');
   } finally {
     Object.assign(commands, previous);
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('Windows 使用工作目录中的真实启动结果判断 Codex 沙箱是否可用', { skip: process.platform !== 'win32' }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'gavel sandbox '));
+  const cli = join(dir, 'codex.cmd');
+  const previous = commands.codex;
+  try {
+    await writeFile(cli, [
+      '@echo off',
+      'if not "%~1"=="sandbox" exit /b 2',
+      'if not "%~2"=="--include-managed-config" exit /b 3',
+      'if not "%~3"=="--permission-profile" exit /b 4',
+      'if not "%~4"==":workspace" exit /b 5',
+      'if not "%~6"=="powershell.exe" exit /b 6',
+      'if not exist ready.txt exit /b 7',
+      'shift',
+      'shift',
+      'powershell.exe -NoLogo -NoProfile -NonInteractive -EncodedCommand %~9',
+      'exit /b %errorlevel%',
+    ].join('\r\n'));
+    commands.codex = cli;
+    assert.equal(await sandboxAvailable(dir), false);
+    await writeFile(join(dir, 'ready.txt'), '');
+    assert.equal(await sandboxAvailable(dir), true);
+    const result = await runSandboxed(dir, "Write-Output '工作目录'; exit 9", 10_000);
+    assert.equal(result.code, 9);
+    assert.match(result.output, /工作目录/);
+  } finally {
+    commands.codex = previous;
     await rm(dir, { recursive: true, force: true });
   }
 });
