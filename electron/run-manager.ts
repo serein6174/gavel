@@ -264,6 +264,8 @@ ${parts.join('\n\n') || '（还没有产出）'}`;
     if (this.changingModels.has(id)) throw new Error('正在保存模型选择，请稍后再发送');
     const l = this.runs.get(id);
     if (!l?.chatReply) throw new Error('该运行当前未在等待回复');
+    // 和命令行一样，单独发一句 /定 就是确定方向
+    if (text?.trim() === '/定') text = null;
     const resolve = l.chatReply;
     l.chatReply = undefined;
     if (text !== null && text.trim()) l.chat.push({ who: 'me', text });
