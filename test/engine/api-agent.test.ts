@@ -183,7 +183,7 @@ test('允许读的步骤：模型要读文件就替它读，结果接回对话�
   requests.length = 0;
   replies = [toolCall('c1', 'list_dir', {}), toolCall('c2', 'read_file', { path: 'src/calc.js' }), '这里有一个加法函数。'];
   const events: string[] = [];
-  const r = await call({ cwd: dir, access: 'read', system: '你是评审', onEvent: (kind: string, text: string) => events.push(`${kind}:${text}`) });
+  const r = await call({ cwd: dir, access: 'read', system: '你是评审', onEvent: (kind: string, text: string) => { if (kind !== "status" && kind !== "preview") events.push(`${kind}:${text}`); } });
   assert.equal(r.text, '这里有一个加法函数。');
   assert.equal(requests.length, 3);
   assert.deepEqual(requests[0].body.tools.map((t: any) => t.function.name), ['list_dir', 'read_file', 'search']);
@@ -217,7 +217,7 @@ test('不碰仓库的步骤不给工具；接口不支持工具时退回去并�
   const r = await call({ cwd: dir, access: 'read', onEvent: (_k: string, text: string) => events.push(text) });
   assert.equal(r.text, '只能凭给的内容答');
   assert.ok(requests[0].body.tools && !requests[2].body.tools);
-  assert.match(events[0], /不支持工具调用，这一步它读不了文件/);
+  assert.ok(events.some((e) => /不支持工具调用，这一步它读不了文件/.test(e)), events.join(" | "));
 
   requests.length = 0;
   replies = [...Array.from({ length: 40 }, (_, i) => toolCall(`c${i}`, 'list_dir', {})), '看够了，结论如下。'];
@@ -268,7 +268,7 @@ test('要动手的步骤：给它读和写的工具，不给跑命令；接口�
   requests.length = 0;
   replies = [toolCall('c1', 'read_file', { path: 'src/calc.js' }), toolCall('c2', 'write_file', { path: 'src/sub.js', content: 'export const sub = (a, b) => a - b;\n' }), '加了减法。测试没有跑，留给后面的步骤。'];
   const events: string[] = [];
-  const r = await call({ cwd: dir, access: 'write', onEvent: (kind: string, text: string) => events.push(`${kind}:${text}`) });
+  const r = await call({ cwd: dir, access: 'write', onEvent: (kind: string, text: string) => { if (kind !== "status" && kind !== "preview") events.push(`${kind}:${text}`); } });
   assert.equal(r.text, '加了减法。测试没有跑，留给后面的步骤。');
   assert.deepEqual(requests[0].body.tools.map((t: any) => t.function.name), ['list_dir', 'read_file', 'search', 'write_file', 'edit_file']);
   assert.match(requests[0].body.messages[0].content, /你不能执行命令/);
@@ -286,7 +286,7 @@ test('跑命令的工具：调用方给了执行办法才有；复核能跑命�
   const runCommand = async (command: string) => { ran.push(command); return '退出码 0\n2 passed'; };
   replies = [toolCall('c1', 'run_command', { command: 'npm test' }), '测试过了。'];
   const events: string[] = [];
-  await call({ cwd: dir, access: 'write', runCommand, runCommandNote: '命令在沙箱里执行。', onEvent: (kind: string, text: string) => events.push(`${kind}:${text}`) });
+  await call({ cwd: dir, access: 'write', runCommand, runCommandNote: '命令在沙箱里执行。', onEvent: (kind: string, text: string) => { if (kind !== "status" && kind !== "preview") events.push(`${kind}:${text}`); } });
   assert.deepEqual(requests[0].body.tools.map((t: any) => t.function.name), ['list_dir', 'read_file', 'search', 'write_file', 'edit_file', 'run_command']);
   assert.match(requests[0].body.messages[0].content, /你可以用 run_command 执行命令。命令在沙箱里执行。/);
   assert.deepEqual(ran, ['npm test']);
