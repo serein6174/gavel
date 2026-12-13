@@ -26,5 +26,6 @@ export function ArtifactView({ a, version = 0 }: { a: Artifact; version?: number
   } catch {
     body = <Markdown text={text} />;
   }
-  return <div className="h-full overflow-y-auto px-6 py-5">{body}</div>;
+  // 文稿限制在适合阅读的宽度，居中
+  return <div className="h-full overflow-y-auto px-6 py-6"><div className="mx-auto max-w-[760px]">{body}</div></div>;
 }

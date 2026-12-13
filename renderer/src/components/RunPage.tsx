@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ProgressEvent } from '../../../src/desk.ts';
 import type { RunView, StageArtifacts, StageView } from '../../../src/view.ts';
 import { api } from '../api.ts';
-import { Artifacts, CardPanel } from './CardPanel.tsx';
+import { Artifacts, CardPanel, wantsRoom } from './CardPanel.tsx';
 import { Flow } from './Flow.tsx';
 import { Markdown } from './Markdown.tsx';
 
@@ -15,15 +15,19 @@ export function RunPage({ run }: { run: RunView }) {
   const current = run.stages.find((s) => s.id === run.stage);
   // 主笔动过手之后才有工作区可看
   const hasWorkspace = run.stages.some((s) => s.kind === 'execute' && s.status !== 'pending');
-  // 哪几步的产出展开着
-  const [open, setOpen] = useState<string[]>([]);
+  // 正在占满整个区域看哪一步的产出（长文稿、方案、代码改动不适合挤在线程的小框里）
+  const [viewing, setViewing] = useState<string | null>(null);
+  // 当前这张卡片是占满了看，还是收在线程里。null：按卡片的内容自动定
+  const [reading, setReading] = useState<boolean | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
-  const toggle = (id: string) => setOpen((o) => (o.includes(id) ? o.filter((x) => x !== id) : [...o, id]));
-  // 点流程图上的一步：展开它的产出并滚过去
+  // 换了一张卡片，回到自动
+  useEffect(() => { setReading(null); setViewing(null); }, [run.card?.title, run.stage]);
+  const cardFull = !!run.card && !viewing && (reading ?? wantsRoom(run.card));
+  // 点流程图上的一步：当前这一步回到它的卡片，其余的打开那一步的产出
   const onView = (id: string) => {
-    if (id !== run.stage || !run.card) setOpen((o) => (o.includes(id) ? o : [...o, id]));
-    requestAnimationFrame(() => document.querySelector(`[data-block="${id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+    if (id === run.stage && run.card) { setViewing(null); setReading(null); return; }
+    setViewing((v) => (v === id ? null : id));
   };
 
   // 有新内容时跟到底；用户往上翻了就不再跟
@@ -46,42 +50,49 @@ export function RunPage({ run }: { run: RunView }) {
       {/* 老版本的主进程还没有给流程结构时先不画 */}
       {run.outline?.length > 0 && (
         <div className="border-b border-line px-5 pt-3">
-          <Flow outline={run.outline} live={{ stages: run.stages, current: run.stage, status: run.status, roles: run.roles, onView }} />
+          <Flow outline={run.outline} live={{ stages: run.stages, current: run.stage, status: run.status, roles: run.roles, viewing: viewing ?? undefined, onView }} />
         </div>
       )}
 
+      {viewing ? (
+        <Reader run={run} stage={viewing} onClose={() => setViewing(null)} />
+      ) : cardFull ? (
+        <div className="min-h-0 flex-1"><CardPanel run={run} card={run.card!} full onFull={setReading} /></div>
+      ) : (
+        <>
       <div className="min-h-0 flex-1 overflow-y-auto" onScroll={(e) => { const el = e.currentTarget; follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; }}>
-        <div className="mx-auto max-w-[880px] space-y-6 px-7 pb-6 pt-6">
-          <Bubble text={run.request} />
-          {shown.map((s) => (
-            <StageBlock key={s.id} run={run} stage={s} isCurrent={s.id === run.stage} open={open.includes(s.id)} onToggle={() => toggle(s.id)} />
-          ))}
+          <div className="mx-auto max-w-[880px] space-y-6 px-7 pb-6 pt-6">
+            <Bubble text={run.request} />
+            {shown.map((s) => (
+              <StageBlock key={s.id} run={run} stage={s} isCurrent={s.id === run.stage} onOpen={() => setViewing(s.id)} onFull={setReading} />
+            ))}
 
-          {run.status === 'done' && <Note text={run.workspaceKind === 'folder'
-            ? (run.merged ? '已完成，成稿已经放回文件夹。' : '已完成。成稿在工作副本里，点右上角「打开工作区」能看到。')
-            : (run.merged ? '已完成并合并。' : `已完成。改动在分支 ${run.branch}。`)} />}
-          {run.error && <div className="rounded-lg border border-bad/40 bg-bad/10 px-4 py-2 text-[13px] text-bad"><b className="font-medium">出错：</b>{run.error}</div>}
-          {canResume && current && (
-            <div className="flex items-center gap-3 rounded-lg border border-line bg-panel2 px-4 py-2.5 text-[13px]">
-              <span className="min-w-0 flex-1 text-mute">{run.status === 'error' ? '上一次出错中断了。' : '这次运行停着（比如应用重启过）。'}之前的内容都在，从「{current.name}」接着来。</span>
-              <button className="shrink-0 rounded-lg bg-accent px-3 py-1 text-bg hover:opacity-85" onClick={() => api.resume(run.id)}>{current.kind === 'chat' ? '接着聊' : '继续'}</button>
-            </div>
-          )}
-
-          {(run.btw ?? []).map((m, i) => (
-            <div key={`b${i}`} className="space-y-6">
-              <Bubble text={m.q} />
-              <div data-btw>
-                <Who name="顺便问的" sub={`${m.model} · 只读，不影响正在进行的流程`} />
-                {m.a ? <Markdown text={m.a} /> : m.error ? <div className="text-[13px] text-bad">{m.error}</div> : <div className="pulse text-[13px] text-mute">在看…</div>}
+            {run.status === 'done' && <Note text={run.workspaceKind === 'folder'
+              ? (run.merged ? '已完成，成稿已经放回文件夹。' : '已完成。成稿在工作副本里，点右上角「打开工作区」能看到。')
+              : (run.merged ? '已完成并合并。' : `已完成。改动在分支 ${run.branch}。`)} />}
+            {run.error && <div className="rounded-lg border border-bad/40 bg-bad/10 px-4 py-2 text-[13px] text-bad"><b className="font-medium">出错：</b>{run.error}</div>}
+            {canResume && current && (
+              <div className="flex items-center gap-3 rounded-lg border border-line bg-panel2 px-4 py-2.5 text-[13px]">
+                <span className="min-w-0 flex-1 text-mute">{run.status === 'error' ? '上一次出错中断了。' : '这次运行停着（比如应用重启过）。'}之前的内容都在，从「{current.name}」接着来。</span>
+                <button className="shrink-0 rounded-lg bg-accent px-3 py-1 text-bg hover:opacity-85" onClick={() => api.resume(run.id)}>{current.kind === 'chat' ? '接着聊' : '继续'}</button>
               </div>
-            </div>
-          ))}
-          <div ref={bottom} />
-        </div>
-      </div>
+            )}
 
-      <Composer run={run} current={current} />
+            {(run.btw ?? []).map((m, i) => (
+              <div key={`b${i}`} className="space-y-6">
+                <Bubble text={m.q} />
+                <div data-btw>
+                  <Who name="顺便问的" sub={`${m.model} · 只读，不影响正在进行的流程`} />
+                  {m.a ? <Markdown text={m.a} /> : m.error ? <div className="text-[13px] text-bad">{m.error}</div> : <div className="pulse text-[13px] text-mute">在看…</div>}
+                </div>
+              </div>
+            ))}
+            <div ref={bottom} />
+          </div>
+        </div>
+          <Composer run={run} current={current} />
+        </>
+      )}
     </div>
   );
 }
@@ -103,7 +114,7 @@ function Activity({ ev }: { ev: ProgressEvent }) {
 }
 
 // 线程里的一步：谁做的、做了什么、产出（折着）、要你定的卡片
-function StageBlock({ run, stage, isCurrent, open, onToggle }: { run: RunView; stage: StageView; isCurrent: boolean; open: boolean; onToggle: () => void }) {
+function StageBlock({ run, stage, isCurrent, onOpen, onFull }: { run: RunView; stage: StageView; isCurrent: boolean; onOpen: () => void; onFull: (full: boolean) => void }) {
   const log = run.log.filter((e) => e.stage === stage.id);
   const notices = run.notices.filter((n) => n.stage === stage.id);
   const running = isCurrent && run.status === 'running';
@@ -124,23 +135,29 @@ function StageBlock({ run, stage, isCurrent, open, onToggle }: { run: RunView; s
       {running && <div className="mt-1 flex items-center gap-2 text-[13px] text-mute"><span className="pulse h-[7px] w-[7px] rounded-full bg-go" />{stage.kind === 'chat' ? '模型在想…' : '在干活…'}</div>}
       {notices.slice(-3).map((n, i) => <div key={i} className="mt-1.5"><Note text={n.text} tone={n.level === 'error' ? 'text-bad' : n.level === 'warn' ? 'text-warn' : 'text-mute'} /></div>)}
 
-      {hasOutput && !card && (
-        <button className="mt-1 text-[13px] text-mute hover:text-ink" onClick={onToggle}>{open ? '▾ 收起产出' : '▸ 查看产出'}</button>
-      )}
-      {open && !card && <Output run={run} stage={stage.id} />}
-      {card && <div className="mt-2"><CardPanel run={run} card={card} /></div>}
+      {hasOutput && !card && <button className="mt-1 text-[13px] text-mute hover:text-ink" onClick={onOpen}>▸ 查看产出</button>}
+      {card && <div className="mt-2"><CardPanel run={run} card={card} onFull={onFull} /></div>}
     </div>
   );
 }
 
-function Output({ run, stage }: { run: RunView; stage: string }) {
+// 占满整个区域看某一步的产出
+function Reader({ run, stage, onClose }: { run: RunView; stage: string; onClose: () => void }) {
   const [data, setData] = useState<StageArtifacts | null>(null);
   useEffect(() => { setData(null); api.stageArtifacts(run.id, stage).then(setData); }, [run.id, stage]);
+  const name = run.stages.find((s) => s.id === stage)?.name ?? stage;
   return (
-    <div data-output={stage} className="mt-2 h-[440px] overflow-hidden rounded-xl border border-line">
-      {!data ? <div className="p-4 text-[13px] text-mute">加载中…</div>
-        : data.artifacts.length ? <Artifacts artifacts={data.artifacts} layout={data.layout} />
-        : <div className="p-4 text-[13px] text-mute">这一步还没有产出</div>}
+    <div data-output={stage} className="flex min-h-0 flex-1 flex-col">
+      <div className="flex items-center gap-3 border-b border-line px-4 py-2">
+        <h2 className="font-semibold">{name}<span className="ml-2 text-[13px] font-normal text-mute">当时的产出</span></h2>
+        <span className="flex-1" />
+        <button className="rounded-md px-2 py-0.5 text-xs text-mute hover:bg-panel2 hover:text-ink" onClick={onClose}>回到线程</button>
+      </div>
+      <div className="min-h-0 flex-1">
+        {!data ? <div className="p-5 text-[13px] text-mute">加载中…</div>
+          : data.artifacts.length ? <Artifacts artifacts={data.artifacts} layout={data.layout} />
+          : <div className="p-5 text-[13px] text-mute">这一步还没有产出</div>}
+      </div>
     </div>
   );
 }

@@ -22,7 +22,8 @@ try {
   await click('开始');
   await card('拍板：主笔产出');
   await page.screenshot({ path: join(out, 'q2-exec.png') });
-  // 顺便问一句：回答来自另一个只读的会话
+  // 代码改动默认占满整个区域来看；收回线程之后，底下的输入框可以顺便问一句
+  await click('收回线程');
   await page.fill('textarea[aria-label="顺便问一句"]', '现在在做什么？');
   await page.keyboard.press('Enter');
   await page.waitForSelector('text=主笔正在按需求改代码');
