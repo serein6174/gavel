@@ -44,6 +44,16 @@ export function Providers() {
     name: p.name, baseUrl: p.baseUrl, keyEnv: p.keyEnv, vendor: p.vendor, currency: p.currency === 'CNY' ? undefined : 'CNY',
     models: p.models.map(({ alias: _a, ...m }) => m),
   }));
+  // 向服务商查一次价格
+  const [priceNote, setPriceNote] = useState<Record<string, string>>({});
+  const syncPrices = async (p: ProviderView) => {
+    setError('');
+    try {
+      const r = await api.syncPrices(p.name);
+      setPriceNote((n) => ({ ...n, [p.name]: r ? `已从${r.source}取得 ${r.count} 个模型的价格（${r.currency === 'CNY' ? '人民币' : '美元'}计价）` : '这个服务商没有提供可查询的价格，花费统计不到；可以在设置文件里手动填' }));
+      await reload();
+    } catch (e) { setError(clean(e)); }
+  };
   const addModel = (p: ProviderView, id: string) => { if (id.trim() && !p.models.some((m) => m.id === id.trim())) setModels(p, [...p.models.map((m) => m.id), id.trim()]); };
   const pull = async (p: ProviderView) => {
     setError('');
@@ -110,6 +120,7 @@ export function Providers() {
                 </div>
                 <button className={`${btn} text-mute hover:text-ink`} onClick={() => { setError(''); setMore(!!p.vendor || p.key === 'env'); setDraft({ original: p.name, name: p.name, baseUrl: p.baseUrl, keyEnv: p.keyEnv, vendor: p.vendor ?? '', key: '' }); }}>修改</button>
                 <button className={`${btn} text-mute hover:text-bad`} onClick={() => { if (confirm(`删除API 服务商「${p.name}」及其下的 ${p.models.length} 个模型？已选用这些模型的角色需要重新选择。`)) run(() => api.removeProvider(p.name)); }}>删除</button>
+                <button className={`${btn} text-mute hover:text-ink`} title="向服务商查询各模型的价格，用来统计花费" disabled={p.key === 'none'} onClick={() => syncPrices(p)}>同步价格</button>
                 <button className={`${btn} text-mute hover:text-ink`} title="这个服务商的价格按什么货币标价。人民币会按汇率折成美元计入花费" onClick={() => toggleCurrency(p)}>计价：{p.currency === 'CNY' ? '人民币' : '美元'}</button>
                 <button className={`${btn} border border-accent-dim hover:bg-panel2`} disabled={got === 'busy' || p.key === 'none'} onClick={() => pull(p)}>{got === 'busy' ? '拉取中…' : '拉取模型'}</button>
               </div>
@@ -118,7 +129,7 @@ export function Providers() {
                 {p.models.map((m) => {
                   const t = tests[m.alias];
                   return (
-                    <span key={m.id} data-model={m.alias} className="inline-flex items-center gap-1.5 rounded-md bg-panel2 py-0.5 pl-2 pr-1 font-mono text-xs" title={m.alias !== m.id ? `选模型时显示为 ${m.alias}，实际调用 ${m.id}` : undefined}>
+                    <span key={m.id} data-model={m.alias} className="inline-flex items-center gap-1.5 rounded-md bg-panel2 py-0.5 pl-2 pr-1 font-mono text-xs" title={[m.alias !== m.id ? `选模型时显示为 ${m.alias}，实际调用 ${m.id}` : '', m.priceIn !== undefined ? `每百万 token：输入 ${p.currency === 'CNY' ? '¥' : '$'}${m.priceIn}，输出 ${p.currency === 'CNY' ? '¥' : '$'}${m.priceOut ?? '?'}${m.priceCached !== undefined ? `，缓存命中 ${p.currency === 'CNY' ? '¥' : '$'}${m.priceCached}` : ''}` : '没有价格，这个模型的花费统计不到'].filter(Boolean).join('\n')}>
                       {naming?.provider === p.name && naming.id === m.id ? (
                         <input autoFocus aria-label="显示名称" className="w-32 rounded border border-accent-dim bg-bg px-1 outline-none" placeholder={m.id} value={naming.text}
                           onChange={(e) => setNaming({ ...naming, text: e.target.value })}
@@ -144,6 +155,7 @@ export function Providers() {
                 </div>
               )}
 
+              {priceNote[p.name] && <div className="border-t border-line px-3.5 py-2 text-xs text-mute">{priceNote[p.name]}</div>}
               {Array.isArray(got) && (
                 <div className="border-t border-line bg-panel2 px-3.5 py-2.5">
                   <div className="mb-2 flex items-center gap-2 text-xs text-mute">

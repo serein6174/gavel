@@ -139,6 +139,8 @@ export interface GavelApi {
   quotas(): Promise<import('./quota.ts').Quota[]>;
   // API 服务商：一个地址一把密钥，下面挂多个模型
   listProviders(): Promise<ProviderView[]>;
+  // 向服务商查价格并写进它下面的模型；查不到返回 null
+  syncPrices(name: string): Promise<{ count: number; source: string; currency: 'CNY' | 'USD' } | null>;
   // original：改名时给出原来的名字；key：新填的密钥，不传就保留原来的
   saveProvider(p: Omit<ProviderView, 'key' | 'models'> & { models: { id: string; name?: string; priceIn?: number; priceOut?: number; priceCached?: number }[] }, key?: string, original?: string): Promise<void>;
   removeProvider(name: string): Promise<void>;

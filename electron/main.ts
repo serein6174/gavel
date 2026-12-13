@@ -6,6 +6,7 @@ import { callAgent, killAll } from '../src/agents.ts';
 import type { Answer } from '../src/desk.ts';
 import { docxToHtml, isDocx } from '../src/doc-text.ts';
 import { convertLegacy } from '../src/legacy.ts';
+import { fetchPrices } from '../src/pricing.ts';
 import { quotas } from '../src/quota.ts';
 import { CLI_NAMES, cleanApiModel, cleanCliModels, cleanProvider, modelInfo, modelNames, providerAliases, type ApiModel, type ApiProvider } from '../src/models.ts';
 import { codePack } from '../src/packs/code/index.ts';
@@ -194,7 +195,25 @@ ipcMain.handle('providers:save', async (_e, input: Partial<ApiProvider>, key?: s
   if (key?.trim()) p.keyEnc = encryptKey(key);
   await saveSettings({ ...s, apiProviders: old ? list.map((x) => (x === old ? p : x)) : [...list, p] });
   unlockKeys(await loadSettings());
+  // 有模型还没有价格：顺手向服务商查一次，查不到就算了
+  if (p.models.some((m) => m.priceIn === undefined)) await syncPrices(p.name).catch(() => null);
 });
+// 向服务商查价格，查到的写进它下面的模型。返回查到了几个、从哪查的；查不到返回 null（价格留给用户自己填）
+async function syncPrices(name: string): Promise<{ count: number; source: string; currency: 'CNY' | 'USD' } | null> {
+  const s = await loadSettings();
+  const p = (s.apiProviders ?? []).find((x) => x.name === name);
+  if (!p) throw new Error(`没有名为 ${name} 的 API 服务商`);
+  const got = await fetchPrices(p.baseUrl, process.env[p.keyEnv]);
+  if (!got) return null;
+  let count = 0;
+  const models = p.models.map((m) => { const price = got.prices[m.id]; if (!price) return m; count += 1; const { priceCached: _c, ...rest } = m; return { ...rest, ...price }; });
+  if (!count) return null;
+  const { currency: _old, ...rest } = p;
+  const next = { ...rest, ...(got.currency ? { currency: got.currency } : {}), models };
+  await saveSettings({ ...s, apiProviders: (s.apiProviders ?? []).map((x) => (x === p ? next : x)) });
+  return { count, source: got.source, currency: got.currency ?? 'USD' };
+}
+ipcMain.handle('providers:prices', (_e, name: string) => syncPrices(name));
 ipcMain.handle('providers:remove', async (_e, name: string) => {
   const s = await loadSettings();
   await saveSettings({ ...s, apiProviders: (s.apiProviders ?? []).filter((x) => x.name !== name) });

@@ -447,3 +447,25 @@ test('会拉起图形界面的命令不替模型执行；样式表里常见的�
   for (const c of ['npx playwright test', 'node -e "require(\'puppeteer\')"', 'open index.html', 'cd x && open .', '"$HOME/Library/Caches/ms-playwright/webkit-2370/Playwright.app/Contents/MacOS/Playwright" --inspector-pipe', 'osascript -e "tell app"']) assert.ok(GUI_COMMAND.test(c), c);
   for (const c of ['node --test', 'grep -rn "-webkit-" style.css', 'grep -n "safari" README.md', 'cat open-issues.md', 'npm run start-check', 'node scripts/openapi.js']) assert.ok(!GUI_COMMAND.test(c), c);
 });
+
+test('向服务商查价格：模型列表自带价格的直接用；网关的价目接口按倍率换算，并认出人民币计价', async () => {
+  const { fetchPrices } = await import('../../src/pricing.ts');
+  let kind = 'list';
+  const srv = createServer((req, res) => {
+    const send = (o: unknown) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); };
+    if (req.url === '/v1/models') return send({ data: kind === 'list' ? [{ id: 'a/b', pricing: { prompt: '0.000003', completion: '0.000015', input_cache_read: '0.0000003' } }, { id: 'free' }] : [{ id: 'm1' }] });
+    if (req.url === '/api/pricing' && kind === 'gateway') return send({ data: [{ model_name: 'm1', model_ratio: 0.5, completion_ratio: 4, cache_ratio: 0.01, quota_type: 0 }, { model_name: 'per-call', model_ratio: 1, quota_type: 1 }] });
+    if (req.url === '/api/status' && kind === 'gateway') return send({ data: { quota_display_type: 'CNY', usd_exchange_rate: 1 } });
+    res.writeHead(404).end('{}');
+  });
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}/v1/`;
+  try {
+    const round = (o: any) => JSON.parse(JSON.stringify(o, (_k, v) => (typeof v === 'number' ? Math.round(v * 1e6) / 1e6 : v)));
+    assert.deepEqual(round(await fetchPrices(base, 'k')), { source: '模型列表', prices: { 'a/b': { priceIn: 3, priceOut: 15, priceCached: 0.3 } } });
+    kind = 'gateway';
+    assert.deepEqual(round(await fetchPrices(base, 'k')), { source: '服务商的价目接口', currency: 'CNY', prices: { m1: { priceIn: 1, priceOut: 4, priceCached: 0.01 } } });
+    kind = 'none';
+    assert.equal(await fetchPrices(base, 'k'), null);
+  } finally { srv.close(); }
+});

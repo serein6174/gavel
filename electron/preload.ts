@@ -14,6 +14,7 @@ const api: GavelApi = {
   listModels: () => ipcRenderer.invoke('models:list'),
   quotas: () => ipcRenderer.invoke('quota:get'),
   listProviders: () => ipcRenderer.invoke('providers:list'),
+  syncPrices: (name) => ipcRenderer.invoke('providers:prices', name),
   saveProvider: (p, key, original) => ipcRenderer.invoke('providers:save', p, key, original),
   removeProvider: (name) => ipcRenderer.invoke('providers:remove', name),
   fetchProviderModels: (name) => ipcRenderer.invoke('providers:models', name),
