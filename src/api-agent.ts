@@ -68,9 +68,11 @@ export async function callApi(c: AgentCall, m: ApiModel, signal?: AbortSignal): 
   // 有的接口不认 response_format，会直接报 400：那就去掉再试，反正提示词里已经把格式说清楚了
   let jsonMode = !!c.schema;
 
-  const post = async () => {
-    const timeout = AbortSignal.timeout(10 * 60 * 1000);
-    const res = await fetch(url, {
+  // 流式接收：一份方案可能要生成好几分钟，不流式的话一个字节都不回来，Node 自己和不少网关都会在五分钟左右掐断
+  let stream = true;
+  const request = () => {
+    const timeout = AbortSignal.timeout(20 * 60 * 1000);
+    return fetch(url, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
       body: JSON.stringify({
@@ -78,11 +80,69 @@ export async function callApi(c: AgentCall, m: ApiModel, signal?: AbortSignal): 
         ...(useTools ? { tools } : {}),
         // 带着工具时不要求 JSON 模式：有的接口两样不能同时用，而且中间几轮本来就不是 JSON
         ...(jsonMode && !useTools ? { response_format: { type: 'json_object' } } : {}),
+        ...(stream ? { stream: true, stream_options: { include_usage: true } } : {}),
       }),
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-    }).catch((e) => { throw fail(`连不上模型 ${m.name} 的接口（${url}）：${e?.message ?? e}`); });
-    const body = await res.text();
+    });
+  };
+
+  // 把流式的一段段拼回不流式时的样子，后面的处理就不用分两套
+  const collect = async (res: Response): Promise<string> => {
+    let content = '';
+    let usage: unknown;
+    let error: unknown;
+    const calls: { id: string; function: { name: string; arguments: string } }[] = [];
+    let buf = '';
+    const eat = (line: string) => {
+      if (!line.startsWith('data:')) return;
+      const data = line.slice(5).trim();
+      if (!data || data === '[DONE]') return;
+      let chunk: any;
+      try { chunk = JSON.parse(data); } catch { return; }
+      if (chunk.error) error = chunk.error;
+      if (chunk.usage) usage = chunk.usage;
+      const delta = chunk.choices?.[0]?.delta;
+      if (!delta) return;
+      if (typeof delta.content === 'string') content += delta.content;
+      for (const t of delta.tool_calls ?? []) {
+        const call = (calls[t.index ?? 0] ??= { id: '', function: { name: '', arguments: '' } });
+        if (t.id) call.id = t.id;
+        if (t.function?.name && !call.function.name) call.function.name = t.function.name;
+        if (typeof t.function?.arguments === 'string') call.function.arguments += t.function.arguments;
+      }
+    };
+    const decoder = new TextDecoder();
+    for await (const part of res.body as any) {
+      buf += decoder.decode(part, { stream: true });
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) { eat(buf.slice(0, i).trim()); buf = buf.slice(i + 1); }
+    }
+    eat(buf.trim());
+    const list = calls.filter(Boolean);
+    return JSON.stringify({ choices: error ? [] : [{ message: { content: content || (list.length ? null : ''), ...(list.length ? { tool_calls: list } : {}) } }], usage, ...(error ? { error } : {}) });
+  };
+
+  const post = async () => {
+    let res: Response;
+    let body: string;
+    try {
+      // 网络抖一下不该让整步白跑：连不上或中途断了，隔几秒再试一次
+      const once = async () => {
+        const r = await request();
+        const isStream = r.ok && (r.headers.get('content-type') ?? '').includes('text/event-stream');
+        return { r, text: isStream ? await collect(r) : await r.text() };
+      };
+      const got = await once().catch(async (e) => {
+        if (signal?.aborted) throw e;
+        c.onEvent?.('text', `模型 ${m.name} 的接口连接中断，重试一次`);
+        await new Promise((r) => setTimeout(r, 3000));
+        return once();
+      });
+      res = got.r; body = got.text;
+    } catch (e: any) { throw fail(`连不上模型 ${m.name} 的接口（${url}）：${e?.cause?.message ?? e?.message ?? e}`); }
     if (c.logFile) await appendFile(c.logFile, JSON.stringify({ at: new Date().toISOString(), status: res.status, body: body.slice(0, 20000).replaceAll(key, '***') }) + '\n');
+    // 有的接口不认流式的参数：改回一次性返回再来
+    if (res.status === 400 && stream) { stream = false; return post(); }
     return { res, body };
   };
 

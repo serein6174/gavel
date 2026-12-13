@@ -30,7 +30,9 @@ const server = createServer((req, res) => {
     requests.push({ url: req.url, auth: req.headers.authorization, body: JSON.parse(body) });
     // 有的接口报错时会把请求头回显出来
     if (req.headers.authorization !== 'Bearer sk-test') { res.writeHead(401).end(`{"error":"bad key ${req.headers.authorization}"}`); return; }
-    const forced = raw.shift();
+    // 真的接口报 400 是每次都报：流式那次不认之后，改成一次性返回再试的那次也给同一个结果
+    const forced = raw[0];
+    if (forced && !(forced.status === 400 && JSON.parse(body).stream)) raw.shift();
     if (forced) { res.writeHead(forced.status, { 'content-type': 'text/plain' }).end(forced.body); return; }
     res.writeHead(200, { 'content-type': 'application/json' });
     // 脚本里放字符串就是普通回复；放对象就原样当作模型的消息（用来模拟「要用工具」）
@@ -56,7 +58,7 @@ test('请求格式、花费统计、续接对话', async () => {
   const a = await call({ system: '你是评审' });
   assert.equal(a.text, '第一句');
   assert.equal(requests[0].url, '/v1/chat/completions');
-  assert.deepEqual(requests[0].body, { model: 'deepseek-chat', messages: [{ role: 'system', content: '你是评审' }, { role: 'user', content: '你好' }] });
+  assert.deepEqual(requests[0].body, { model: 'deepseek-chat', messages: [{ role: 'system', content: '你是评审' }, { role: 'user', content: '你好' }], stream: true, stream_options: { include_usage: true } });
   assert.equal(a.costUsd, (1000 * 1 + 500 * 2) / 1e6);
 
   const b = await call({ prompt: '再说一句', resume: a.sessionId });
@@ -127,7 +129,8 @@ test('接口不认 response_format 时去掉再试', async () => {
   raw.push({ status: 400, body: '{"error":"response_format not supported"}' });
   replies = ['{"a":1}'];
   assert.deepEqual((await call({ schema: { type: 'object' } })).structured, { a: 1 });
-  assert.ok(requests[0].body.response_format && !requests[1].body.response_format);
+  // 中间多一次：先不流式再试了一遍，仍然 400，才去掉 response_format
+  assert.ok(requests[0].body.response_format && requests[1].body.response_format && !requests[1].body.stream && !requests[2].body.response_format);
 });
 
 test('登记接口模型时的检查和整理', () => {
@@ -213,7 +216,7 @@ test('不碰仓库的步骤不给工具；接口不支持工具时退回去并�
   const events: string[] = [];
   const r = await call({ cwd: dir, access: 'read', onEvent: (_k: string, text: string) => events.push(text) });
   assert.equal(r.text, '只能凭给的内容答');
-  assert.ok(requests[0].body.tools && !requests[1].body.tools);
+  assert.ok(requests[0].body.tools && !requests[2].body.tools);
   assert.match(events[0], /不支持工具调用，这一步它读不了文件/);
 
   requests.length = 0;
@@ -396,5 +399,38 @@ test('API 服务商：一把密钥下面挂多个模型；重名时前面带上A
     assert.equal(modelInfo('codex')!.tools, true, '自带的命令行不会被同名的接口模型盖掉');
   } finally {
     registerApiModels([]);
+  }
+});
+
+test('流式返回：一段段的文字和工具调用拼回完整的一轮；用量取最后给的', async () => {
+  const sse = createServer((req, res) => {
+    let body = '';
+    req.on('data', (d) => { body += d; });
+    req.on('end', () => {
+      const asked = JSON.parse(body);
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      const send = (o: unknown) => res.write(`data: ${JSON.stringify(o)}\n\n`);
+      if (asked.messages.at(-1).role !== 'tool') {
+        send({ choices: [{ delta: { tool_calls: [{ index: 0, id: 'c1', function: { name: 'read_file', arguments: '{"pa' } }] } }] });
+        send({ choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: 'th":"a.txt"}' } }] } }] });
+      } else {
+        send({ choices: [{ delta: { content: '文件里写的是' } }] });
+        send({ choices: [{ delta: { content: '：你好' } }] });
+      }
+      send({ choices: [], usage: { prompt_tokens: 2000, completion_tokens: 100 } });
+      res.end('data: [DONE]\n\n');
+    });
+  });
+  await new Promise<void>((r) => sse.listen(0, '127.0.0.1', r));
+  const dir = mkdtempSync(join(tmpdir(), 'gavel-sse-'));
+  writeFileSync(join(dir, 'a.txt'), '你好');
+  registerApiModels([{ name: 'streamer', baseUrl: `http://127.0.0.1:${(sse.address() as AddressInfo).port}/v1`, model: 'x', keyEnv: 'TEST_API_KEY', priceIn: 1, priceOut: 2 }]);
+  try {
+    const r = await callAgent({ agent: 'streamer', cwd: dir, access: 'read', prompt: '读一下 a.txt' } as any);
+    assert.equal(r.text, '文件里写的是：你好');
+    assert.equal(r.costUsd, 2 * (2000 * 1 + 100 * 2) / 1e6);
+  } finally {
+    sse.close();
+    registerApiModels([{ name: 'deepseek', baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1/`, model: 'deepseek-chat', keyEnv: 'TEST_API_KEY', priceIn: 1, priceOut: 2 }]);
   }
 });

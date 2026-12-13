@@ -2,7 +2,7 @@
 // GAVEL_HOME=<演示数据目录> node test/demo/drive.mjs <场景.json> <截图目录>
 // 新建运行、回答决策卡走的是界面背后的同一套接口；画面只用来截图。
 import { launch } from './launch.mjs';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 const [file, out] = process.argv.slice(2);
@@ -15,13 +15,18 @@ const { page, close } = await launch();
 page.on('pageerror', (e) => log('页面报错：', e.message));
 await page.waitForSelector('text=新建运行');
 
-let shots = 0;
+// 接着之前的编号截
+let shots = readdirSync(out).filter((f) => f.startsWith(`${sc.id}-`)).length;
 const shot = async (name) => {
   const f = join(out, `${sc.id}-${String(++shots).padStart(2, '0')}-${name.replace(/[\\/:：？?「」\s]+/g, '_').slice(0, 40)}.png`);
   await page.screenshot({ path: f }).catch((e) => log('截图失败', e.message));
 };
 
 try {
+  let id = process.env.RESUME;
+  // 给了 RESUME 就接着那次运行（上次出错或中断的），不新建
+  if (id) await page.evaluate((i) => window.gavel.resume(i), id);
+  else {
   // 新建页：填好需求、选好流程和模型，截一张
   await page.click('text=＋ 新建运行');
   await page.waitForSelector('[data-template]');
@@ -35,7 +40,8 @@ try {
 
   const need = await page.evaluate(([repo, t]) => window.gavel.inspectWorkspace(repo, t), [sc.repo, sc.template]);
   if (!need.ok) { log('工作区要先建：', need.message.split('\n')[0]); await page.evaluate(([repo, t]) => window.gavel.initWorkspace(repo, t), [sc.repo, sc.template]); }
-  const id = await page.evaluate(([s]) => window.gavel.newRun(s.repo, s.request, s.template, s.roles, { params: s.params, budgetUsd: s.budgetUsd }), [sc]);
+  id = await page.evaluate(([s]) => window.gavel.newRun(s.repo, s.request, s.template, s.roles, { params: s.params, budgetUsd: s.budgetUsd }), [sc]);
+  }
   log('运行', id);
   await page.click('text=＋ 新建运行');
   await sleep(500);
