@@ -15,6 +15,14 @@ export interface FlowLive {
   onView?: (id: string) => void;
 }
 
+// 编辑模板时：点选步骤（按住 Shift 多选），在两步之间插入
+export interface FlowEdit {
+  selected: string[];
+  onSelect: (id: string, add: boolean) => void;
+  // parent：插在哪个循环里（null 是最外层）；index：插在第几个位置
+  onInsert: (parent: string | null, index: number) => void;
+}
+
 // 新建运行时：在图上选模型
 export interface FlowPick {
   roles: Record<string, string>;
@@ -29,7 +37,7 @@ const TASK: Record<string, { text: string; dot: string }> = {
   failed: { text: '未通过', dot: 'bg-bad' }, conflict: { text: '集成冲突', dot: 'bg-bad' }, blocked: { text: '被阻塞', dot: 'bg-warn' },
 };
 
-function StageBox({ n, live, pick }: { n: Stage; live?: FlowLive; pick?: FlowPick }) {
+function StageBox({ n, live, pick, edit }: { n: Stage; live?: FlowLive; pick?: FlowPick; edit?: FlowEdit }) {
   const view = live?.stages.find((s) => s.id === n.id);
   const status = view?.status;
   const isCurrent = live?.current === n.id;
@@ -90,11 +98,13 @@ function StageBox({ n, live, pick }: { n: Stage; live?: FlowLive; pick?: FlowPic
     );
   }
 
+  const picked = edit?.selected.includes(n.id);
   return (
-    <div data-stage={n.id} title={clickable ? '查看该步骤的产出' : undefined} onClick={() => clickable && live!.onView!(n.id)}
+    <div data-stage={n.id} title={edit ? '点击选中，按住 Shift 多选' : clickable ? '查看该步骤的产出' : undefined}
+      onClick={(e) => { if (edit) { e.stopPropagation(); edit.onSelect(n.id, e.shiftKey); } else if (clickable) live!.onView!(n.id); }}
       className={`min-w-[88px] shrink-0 rounded-lg border bg-bg px-2.5 py-1.5 transition
-        ${isCurrent ? 'border-ink shadow-[0_0_0_1px_var(--color-ink)]' : status === 'stale' ? 'border-dashed border-warn' : todo ? 'border-line' : 'border-accent-dim'}
-        ${clickable ? 'cursor-pointer hover:bg-panel2' : ''} ${live?.viewing === n.id ? 'bg-panel2' : ''}`}>
+        ${picked ? 'border-ink shadow-[0_0_0_2px_var(--color-ink)]' : isCurrent ? 'border-ink shadow-[0_0_0_1px_var(--color-ink)]' : status === 'stale' ? 'border-dashed border-warn' : todo ? 'border-line' : 'border-accent-dim'}
+        ${clickable || edit ? 'cursor-pointer hover:bg-panel2' : ''} ${live?.viewing === n.id ? 'bg-panel2' : ''}`}>
       <div className={`flex items-center gap-1.5 whitespace-nowrap text-[13px] ${todo ? 'text-mute' : 'font-medium'}`}>
         {live && <span className={`h-[7px] w-[7px] shrink-0 rounded-full ${waiting ? 'bg-warn' : running ? 'pulse bg-go' : 'bg-faint'}`} />}
         {n.name}
@@ -124,24 +134,36 @@ const Line = () => (
 );
 
 // tone：图画在什么底色上，循环的说明文字要用同样的底色盖住虚线
-export function Flow({ outline, live, pick, tone = 'bg', className = '' }: { outline: OutlineNode[]; live?: FlowLive; pick?: FlowPick; tone?: 'bg' | 'soft'; className?: string }) {
+export function Flow({ outline, live, pick, edit, tone = 'bg', className = '' }: { outline: OutlineNode[]; live?: FlowLive; pick?: FlowPick; edit?: FlowEdit; tone?: 'bg' | 'soft'; className?: string }) {
   const names = new Map<string, string>();
   const collect = (ns: OutlineNode[]) => ns.forEach((c) => (c.type === 'stage' ? names.set(c.id, c.name) : collect(c.children)));
   collect(outline);
-  const render = (nodes: OutlineNode[]): React.ReactNode =>
-    nodes.map((n, i) => (
-      <div key={n.id} className="flex items-center">
-        {i > 0 && <Line />}
-        {n.type === 'stage' ? <StageBox n={n} live={live} pick={pick} /> : (
-          <div data-loop={n.id} className="relative flex shrink-0 items-center rounded-[11px] border border-dashed border-accent-dim px-2 pb-3.5 pt-2">
-            {render(n.children)}
-            <span className={`absolute -bottom-2 left-2.5 whitespace-nowrap px-1.5 text-[11px] text-mute ${tone === 'soft' ? 'bg-panel2' : 'bg-bg'}`}>
-              未通过则退回{names.get(n.backTo) ?? n.backTo} · 最多 {n.max} 轮{live?.stages.length ? '' : ''}
-            </span>
-          </div>
-        )}
-      </div>
-    ));
+  // 编辑时两步之间的「＋」
+  const Plus = ({ parent, index }: { parent: string | null; index: number }) => (
+    <button data-insert={`${parent ?? ''}:${index}`} title="在这里插入一步" onClick={(e) => { e.stopPropagation(); edit!.onInsert(parent, index); }}
+      className="mx-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full border border-dashed border-accent-dim text-[12px] leading-none text-mute hover:border-ink hover:text-ink">＋</button>
+  );
+  const render = (nodes: OutlineNode[], parent: string | null = null): React.ReactNode => (
+    <>
+      {edit && <Plus parent={parent} index={0} />}
+      {nodes.map((n, i) => (
+        <div key={n.id} className="flex items-center">
+          {i > 0 && <Line />}
+          {i > 0 && edit && <><Plus parent={parent} index={i} /><Line /></>}
+          {n.type === 'stage' ? <StageBox n={n} live={live} pick={pick} edit={edit} /> : (
+            <div data-loop={n.id} onClick={(e) => { if (edit) { e.stopPropagation(); edit.onSelect(n.id, e.shiftKey); } }}
+              className={`relative flex shrink-0 items-center rounded-[11px] border border-dashed px-2 pb-3.5 pt-2 ${edit?.selected.includes(n.id) ? 'border-ink' : 'border-accent-dim'} ${edit ? 'cursor-pointer' : ''}`}>
+              {render(n.children, n.id)}
+              <span className={`absolute -bottom-2 left-2.5 whitespace-nowrap px-1.5 text-[11px] text-mute ${tone === 'soft' ? 'bg-panel2' : 'bg-bg'}`}>
+                未通过则退回{names.get(n.backTo) ?? n.backTo} · 最多 {n.max} 轮
+              </span>
+            </div>
+          )}
+        </div>
+      ))}
+      {edit && nodes.length > 0 && <><Line /><Plus parent={parent} index={nodes.length} /></>}
+    </>
+  );
   if (!outline.length) return null;
   return (
     <div className={`overflow-x-auto ${className}`}>

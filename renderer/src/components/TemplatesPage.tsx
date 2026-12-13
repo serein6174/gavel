@@ -6,6 +6,7 @@ import { EditorView } from '@codemirror/view';
 import type { CheckResult, TemplateView } from '../../../src/view.ts';
 import { api } from '../api.ts';
 import { Flow } from './Flow.tsx';
+import { FlowEditor } from './FlowEditor.tsx';
 
 const theme = EditorView.theme({
   '&': { backgroundColor: 'var(--color-bg)', color: 'var(--color-ink)', height: '100%', fontSize: '12.5px' },
@@ -28,6 +29,9 @@ export function TemplatesPage() {
   const [copyTo, setCopyTo] = useState<string | null>(null);
   const [message, setMessage] = useState('');
   const view = useRef<EditorView | null>(null);
+  // 图上编辑：选中了哪几步、正要在哪插入
+  const [selected, setSelected] = useState<string[]>([]);
+  const [inserting, setInserting] = useState<{ parent: string | null; index: number } | null>(null);
   // 生成出来、还没保存的新流程：存的时候要起一个编号
   const [creating, setCreating] = useState<{ id: string } | null>(null);
   const [gen, setGen] = useState<{ request: string; model: string; useBase: boolean; busy: boolean; note: string } | null>(null);
@@ -40,6 +44,8 @@ export function TemplatesPage() {
   useEffect(() => { reload(); }, []);
   const open = (tid: string) => {
     setCreating(null);
+    setSelected([]);
+    setInserting(null);
     setCopyTo(null);
     setMessage('');
     setOutline(null);
@@ -71,7 +77,7 @@ export function TemplatesPage() {
     try { await api.saveTemplate(id, text); setSaved(text); setMessage('已保存'); await reload(); } catch (e) { setMessage(clean(e)); }
   };
   const exportIt = async () => {
-    try { const to = await api.exportTemplate(id); if (to) setMessage(`已导出到 ${to}`); } catch (e) { setMessage(clean(e)); }
+    try { const to = await api.exportTemplate(id); if (to) setMessage(`已导出：${to.split(/[\\/]/).pop()}`); } catch (e) { setMessage(clean(e)); }
   };
   const pickImport = async () => {
     try {
@@ -126,7 +132,7 @@ export function TemplatesPage() {
     v.focus();
   };
 
-  const btn = 'rounded-md px-3 py-1.5 text-sm transition disabled:opacity-40';
+  const btn = 'shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 text-sm transition disabled:opacity-40';
   return (
     <div className="flex h-full">
       <div className="w-56 shrink-0 overflow-y-auto border-r border-line p-2">
@@ -152,7 +158,7 @@ export function TemplatesPage() {
             <h1 className="truncate font-semibold">{(check?.ok ? check.name : creating ? '新流程' : current?.name) ?? id}{dirty && <span className="ml-2 text-xs font-normal text-warn">未保存</span>}</h1>
             <p className="truncate text-xs text-mute">{creating ? '生成的新流程，起一个编号后保存' : builtin ? '内置模板不可直接修改，复制后即可按需调整。' : (check?.ok ? check.description : current?.description) ?? ''}</p>
           </div>
-          {message && <span className="shrink-0 text-xs text-mute">{message}</span>}
+          {message && <span className="min-w-0 max-w-[30%] truncate text-xs text-mute" title={message}>{message}</span>}
           {!creating && <button className={`${btn} border border-line hover:border-accent-dim`} title="存成一个 .gavel-flow 文件，发给别人用" onClick={exportIt}>导出</button>}
           {!gen && <button className={`${btn} border border-line hover:border-accent-dim`} onClick={() => setGen({ request: '', model: models[0]?.name ?? '', useBase: false, busy: false, note: '' })}>一句话生成</button>}
           {creating ? (
@@ -242,8 +248,16 @@ export function TemplatesPage() {
         )}
 
         <div className="shrink-0 border-b border-line">
-          {outline ? <Flow outline={outline.outline} className="px-5 pt-4" /> : <div className="p-4 text-sm text-mute">{issues.length ? '模板有错误，修正后将在此显示流程图。' : '加载中…'}</div>}
+          {outline ? (
+            <Flow outline={outline.outline} className="px-5 pt-4" edit={builtin ? undefined : {
+              selected,
+              onSelect: (sid, add) => { setInserting(null); setSelected(add ? (selected.includes(sid) ? selected.filter((x) => x !== sid) : [...selected, sid]) : selected.length === 1 && selected[0] === sid ? [] : [sid]); },
+              onInsert: (parent, index) => { setSelected([]); setInserting({ parent, index }); },
+            }} />
+          ) : <div className="p-4 text-sm text-mute">{issues.length ? '模板有错误，修正后将在此显示流程图。' : '加载中…'}</div>}
+          {builtin && outline && <p className="px-5 pb-2 text-xs text-mute">内置模板只读。点右上角「创建副本」后，可以直接在图上插入、删除、修改步骤。</p>}
         </div>
+        {!builtin && text && <FlowEditor text={text} onChange={setText} selected={selected} setSelected={setSelected} inserting={inserting} setInserting={setInserting} />}
 
         {issues.length > 0 && (
           <div className="max-h-36 shrink-0 overflow-y-auto border-b border-bad/40 bg-bad/10 px-5 py-2">
