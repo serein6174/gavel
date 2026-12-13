@@ -13,7 +13,9 @@ export function NewRun({ onCreated, onManage }: { onCreated: (id: string) => voi
   const [templateId, setTemplateId] = useState('default');
   // 每个模板各记各的选择，来回切换不丢
   const [picked, setPicked] = useState<Record<string, Record<string, string>>>({});
-  const [models, setModels] = useState<{ name: string; tools: boolean; unpriced?: boolean }[]>([{ name: 'claude', tools: true }, { name: 'codex', tools: true }]);
+  const [models, setModels] = useState<Awaited<ReturnType<typeof api.listModels>>>([]);
+  // 流程默认的模型在这台机器上用不了时，换成能用的（只换没自己选过的角色）
+  const [filled, setFilled] = useState<Record<string, Awaited<ReturnType<typeof api.fillRoles>>>>({});
   const [refreshingModels, setRefreshingModels] = useState(false);
   const [params, setParams] = useState<Record<string, Record<string, string>>>({});
   const [budget, setBudget] = useState<Record<string, string>>({});
@@ -21,13 +23,28 @@ export function NewRun({ onCreated, onManage }: { onCreated: (id: string) => voi
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
+  const reloadTemplates = () => api.listTemplates().then(setTemplates, (e) => setError(clean(e)));
   useEffect(() => {
-    api.listTemplates().then(setTemplates, (e) => setError(clean(e)));
+    reloadTemplates();
     api.listModels().then(setModels, () => {});
   }, []);
 
   const template = templates.find((t) => t.id === templateId);
-  const roles: Record<string, string> = template ? { ...Object.fromEntries(template.roles.map((r) => [r.name, r.default])), ...picked[templateId] } : {};
+  const mine = picked[templateId] ?? {};
+  const pickedKey = JSON.stringify(mine);
+  useEffect(() => {
+    if (!template || template.error) return;
+    let live = true;
+    api.fillRoles(templateId, mine).then((f) => live && setFilled((x) => ({ ...x, [templateId]: f })), () => {});
+    return () => { live = false; };
+  }, [templateId, pickedKey, templates, models]);
+  const roles: Record<string, string> = template ? { ...Object.fromEntries(template.roles.map((r) => [r.name, r.default])), ...filled[templateId]?.roles, ...mine } : {};
+  const replaced = (filled[templateId]?.replaced ?? []).filter((x) => !(x.role in mine));
+  const roleLabel = (r: string) => template?.roles.find((x) => x.name === r)?.label ?? r;
+  const noModels = models.length > 0 && !models.some((m) => m.available !== false);
+  // 存成这个流程的默认；恢复流程自带的
+  const saveRoles = async () => { await api.saveRoles(templateId, roles).catch((e) => setError(clean(e))); setPicked({ ...picked, [templateId]: {} }); await reloadTemplates(); };
+  const resetRoles = async () => { await api.resetRoles(templateId).catch((e) => setError(clean(e))); setPicked({ ...picked, [templateId]: {} }); await reloadTemplates(); };
   const rolesKey = JSON.stringify(roles);
   const folder = template?.workspace === 'folder';
 
@@ -105,10 +122,13 @@ export function NewRun({ onCreated, onManage }: { onCreated: (id: string) => voi
             {template.description && <p className="mt-2.5 text-[13px] text-mute">{template.description}</p>}
             {/* 流程图比上面的输入框宽：每一步里要放得下选模型的下拉框，所以向两边伸出去 */}
             <div className="relative left-1/2 mt-2.5 w-[min(1060px,calc(100vw-300px))] -translate-x-1/2 rounded-xl bg-panel2 px-5 pb-3 pt-5">
-              <Flow outline={template.outline ?? []} tone="soft" pick={{ roles, models, onPick: (r, m) => setPicked({ ...picked, [templateId]: { ...picked[templateId], [r]: m } }) }} />
+              <Flow outline={template.outline ?? []} tone="soft" pick={{ roles, models: models.filter((m) => m.available !== false), onPick: (r, m) => setPicked({ ...picked, [templateId]: { ...picked[templateId], [r]: m } }) }} />
             </div>
             <div className="mt-1.5 flex items-center justify-between gap-2 text-xs text-mute">
-              <span>为每一步选择具体模型，或跟随 CLI 默认。</span>
+              <span>为每一步选择具体模型，或跟随 CLI 默认。只列出这台电脑上能用的。</span>
+              <span className="flex-1" />
+              {Object.keys(mine).length > 0 && <button type="button" className="shrink-0 hover:text-ink" title="下次新建时默认用这一套" onClick={saveRoles}>保存为这个流程的默认</button>}
+              {template.rolesSaved && <button type="button" className="shrink-0 hover:text-ink" title="丢掉存过的选择，用流程自带的模型" onClick={resetRoles}>恢复流程自带的模型</button>}
               <button type="button" disabled={refreshingModels} className="shrink-0 hover:text-ink disabled:opacity-50" onClick={async () => {
                 setRefreshingModels(true);
                 try { setModels(await api.listModels(true)); }
@@ -116,6 +136,8 @@ export function NewRun({ onCreated, onManage }: { onCreated: (id: string) => voi
                 finally { setRefreshingModels(false); }
               }}>{refreshingModels ? '刷新中…' : '刷新模型列表'}</button>
             </div>
+            {noModels && <p className="mt-2 text-xs text-bad">这台电脑上还没有能用的模型：装好并登录 claude、codex、gemini 命令行之一，或在「设置」里添加 API 服务商。</p>}
+            {replaced.length > 0 && <p className="mt-2 text-xs text-warn">流程默认的 {[...new Set(replaced.map((x) => x.from))].join('、')} 在这台电脑上用不了，已替换：{replaced.map((x) => `「${roleLabel(x.role)}」→ ${x.to}`).join('，')}。可以在图上改。</p>}
             {check.errors.map((x) => <p key={x} className="mt-2 text-xs text-bad">{x}</p>)}
             {check.warnings.map((x) => <p key={x} className="mt-2 text-xs text-warn">{x}</p>)}
 

@@ -34,6 +34,17 @@ export const CLI_NAMES = ['claude', 'codex', 'gemini'] as const;
 export type CliName = (typeof CLI_NAMES)[number];
 // 每个命令行代理下面额外可选的模型：选模型时叫「命令行/模型」，比如 claude/opus
 export type CliModels = Partial<Record<CliName, string[]>>;
+// claude、gemini 命令行没有列出模型的命令，这里放官方文档里写明的名字（codex 的从它自己的接口读）。
+// 列表之外的模型可以在设置里手动添加
+export const CLI_CATALOG: Partial<Record<CliName, { id: string; note?: string }[]>> = {
+  claude: [
+    { id: 'opus', note: '最新 Opus' }, { id: 'sonnet', note: '最新 Sonnet' }, { id: 'haiku', note: '最新 Haiku' }, { id: 'fable', note: '最新 Fable' },
+    { id: 'opusplan', note: '规划用 Opus，执行用 Sonnet' }, { id: 'opus[1m]', note: '百万上下文' }, { id: 'sonnet[1m]', note: '百万上下文' },
+  ],
+  gemini: [
+    { id: 'gemini-3-pro-preview' }, { id: 'gemini-3-flash-preview' }, { id: 'gemini-2.5-pro' }, { id: 'gemini-2.5-flash' },
+  ],
+};
 export const isCliModelId = (id: unknown): id is string => typeof id === 'string' && /^[\w.:\-\[\]]{1,80}$/.test(id);
 
 const BUILTIN: ModelInfo[] = [
@@ -108,9 +119,11 @@ export function registerApiModels(list: ApiModel[] = [], providers: ApiProvider[
 export function modelInfo(name: string): ModelInfo | undefined {
   const known = models.get(name);
   if (known) return known;
-  const id = name?.startsWith('codex/') ? name.slice('codex/'.length) : undefined;
-  // 已保存的 Codex 选择在目录查询失败或重启时仍可交给 CLI 验证。
-  if (isCliModelId(id)) return { ...BUILTIN[1], name, model: id };
+  // 「命令行/模型」写法：目录里没有的（查询失败、重启后、文档没列的）也交给命令行自己验证
+  const [cli, ...rest] = (name ?? '').split('/');
+  const base = BUILTIN.find((b) => b.cli === cli);
+  const id = rest.join('/');
+  if (base && isCliModelId(id)) return { ...base, name, model: id };
 }
 export const modelNames = () => [...models.keys()];
 

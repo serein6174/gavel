@@ -25,7 +25,7 @@ import type { ApiModelView, ProviderView, RunView, TemplateView, TodoView } from
 import { initWorkspace, inspectWorkspace } from '../src/workspace.ts';
 import { checkEnv, loadLoginEnv, loginCodex } from './env.ts';
 import { RunManager } from './run-manager.ts';
-import { codexModels } from './codex-models.ts';
+import { fillRoles, listModelChoices } from './model-choice.ts';
 
 let win: BrowserWindow | undefined;
 // 自动化测试用：不显示窗口、不占 Dock，避免抢焦点
@@ -62,28 +62,30 @@ function guardPath(p: string): string {
 
 ipcMain.handle('runs:list', () => manager.list());
 ipcMain.handle('quota:get', () => quotas());
-ipcMain.handle('models:list', async (_e, refresh?: boolean) => {
-  const catalog = process.env.GAVEL_FAKE_AGENTS ? [] : await codexModels(refresh);
-  const byName = new Map(catalog.map((entry) => [`codex/${entry.model}`, entry]));
-  return [...new Set([...modelNames(), ...byName.keys()])].map((name) => {
-    const m = modelInfo(name);
-    const entry = byName.get(name);
-    const label = m?.cli && !m.model ? `${name}（跟随 CLI 默认）`
-      : entry?.isDefault ? `${name}（Codex 推荐）` : name;
-    return { name, label, tools: !!m?.tools, ...(m?.api && m.api.priceIn === undefined ? { unpriced: true } : {}) };
-  });
+ipcMain.handle('models:list', (_e, refresh?: boolean) => listModelChoices(refresh));
+// 新建时每一步用什么模型：流程默认（或你存过的）加上这次选的；默认的用不了就换成能用的
+ipcMain.handle('templates:fillRoles', async (_e, templateId: string, picked: Record<string, string> = {}) => {
+  const dir = templateDir(templateId);
+  if (!dir) throw new Error(`没有名为 ${templateId} 的模板`);
+  const t = await loadTemplate(dir, codePack);
+  const roles = resolveRoles(t, { ...rolesFor(await loadSettings(), templateId), ...picked });
+  return fillRoles(t, roles, Object.keys(picked));
 });
-ipcMain.handle('runs:new', async (_e, repo: string, request: string, templateId: string, roles: Record<string, string>, opts?: { params?: Record<string, string>; budgetUsd?: number; pageCheck?: boolean }) => {
-  const id = await manager.create(repo, request, templateId, roles, opts);
-  // 记住这个模板上次用的模型，下次新建时默认选上
-  await rememberRoles(templateId, roles);
-  return id;
+// 把这次的选择存成这个流程的默认；reset 回到流程自带的
+ipcMain.handle('templates:saveRoles', (_e, templateId: string, roles: Record<string, string>) => rememberRoles(templateId, roles));
+ipcMain.handle('templates:resetRoles', async (_e, templateId: string) => {
+  const s = await loadSettings();
+  const { [templateId]: _gone, ...rest } = s.defaultRoles ?? {};
+  // 旧版设置里的默认模型也只管默认流程，一起清掉
+  await saveSettings({ ...s, defaultRoles: rest, ...(templateId === 'default' ? { defaultAgents: undefined } : {}) });
 });
+ipcMain.handle('runs:new', (_e, repo: string, request: string, templateId: string, roles: Record<string, string>, opts?: { params?: Record<string, string>; budgetUsd?: number; pageCheck?: boolean }) =>
+  manager.create(repo, request, templateId, roles, opts));
 ipcMain.handle('templates:list', async (): Promise<TemplateView[]> => {
   const settings = await loadSettings();
   return (await listTemplates(codePack)).map((t) => {
     const mine = rolesFor(settings, t.id);
-    return { id: t.id, name: t.name, description: t.description, builtin: t.builtin, error: t.error, domainLabel: t.domainLabel, workspace: t.workspace, outline: t.outline, params: t.params, budgetUsd: t.budgetUsd, roles: t.roles.map((r) => ({ ...r, default: mine[r.name] ?? r.default })) };
+    return { id: t.id, name: t.name, description: t.description, builtin: t.builtin, error: t.error, domainLabel: t.domainLabel, workspace: t.workspace, outline: t.outline, params: t.params, budgetUsd: t.budgetUsd, roles: t.roles.map((r) => ({ ...r, default: mine[r.name] ?? r.default })), rolesSaved: Object.keys(mine).length > 0 };
   });
 });
 ipcMain.handle('templates:read', (_e, id: string) => readTemplateText(id));
@@ -132,8 +134,11 @@ ipcMain.handle('todos:run', async (_e, id: string, templateId: string, opts?: { 
   const dir = templateDir(templateId);
   if (!dir) throw new Error(`没有名为 ${templateId} 的模板`);
   // 没特意选的角色沿用这个模板上次选的模型，模板里已经没有的角色不带
-  const known = Object.keys((await loadTemplate(dir, codePack)).roles);
-  const roles = Object.fromEntries(Object.entries({ ...rolesFor(await loadSettings(), templateId), ...opts?.roles }).filter(([k]) => known.includes(k)));
+  const t = await loadTemplate(dir, codePack);
+  const known = Object.keys(t.roles);
+  const chosen = Object.fromEntries(Object.entries({ ...rolesFor(await loadSettings(), templateId), ...opts?.roles }).filter(([k]) => known.includes(k)));
+  // 默认的模型在这台机器上用不了的，换成能用的；特意选的不动
+  const { roles } = await fillRoles(t, resolveRoles(t, chosen), Object.keys(opts?.roles ?? {}));
   const runId = await manager.create(todo.repo, todo.text, templateId, roles, { params: opts?.params, budgetUsd: opts?.budgetUsd });
   await updateTodo(id, { runId });
   return runId;

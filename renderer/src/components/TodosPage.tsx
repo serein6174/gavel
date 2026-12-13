@@ -18,7 +18,7 @@ interface Choice { templateId?: string; roles?: Record<string, string>; params?:
 export function TodosPage({ runs, onOpenRun }: { runs: Record<string, RunView>; onOpenRun: (id: string) => void }) {
   const [todos, setTodos] = useState<TodoView[]>([]);
   const [templates, setTemplates] = useState<TemplateView[]>([]);
-  const [models, setModels] = useState<{ name: string; tools: boolean }[]>([]);
+  const [models, setModels] = useState<{ name: string; label?: string; tools: boolean; available?: boolean }[]>([]);
   const [repo, setRepo] = useState('');
   const [text, setText] = useState('');
   const [choice, setChoice] = useState<Record<string, Choice>>({});
@@ -159,7 +159,7 @@ export function TodosPage({ runs, onOpenRun }: { runs: Record<string, RunView>; 
                               <span>{r.label}</span>
                               <select className="bg-transparent text-accent outline-none" value={c.roles?.[r.name] ?? r.default} onChange={(e) => set(t.id, { roles: { ...c.roles, [r.name]: e.target.value } })}>
                                 {r.optional && <option value="">不启用</option>}
-                                {models.map((m) => <option key={m.name} value={m.name}>{m.name}</option>)}
+                                {models.filter((m) => m.available !== false).map((m) => <option key={m.name} value={m.name}>{m.label ?? m.name}</option>)}
                               </select>
                             </label>
                           ))}

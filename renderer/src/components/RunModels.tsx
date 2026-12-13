@@ -36,7 +36,7 @@ export function RunModels({ run, onClose }: { run: RunView; onClose: () => void 
                 value={selected} disabled={saving} onChange={(e) => setUpdates({ ...updates, [id]: e.target.value })}>
                 {optional && <option value="">不启用</option>}
                 {selected && !models.some((m) => m.name === selected) && <option value={selected}>{selected}</option>}
-                {models.map((m) => <option key={m.name} value={m.name}>{m.label ?? m.name}</option>)}
+                {models.filter((m) => m.available !== false).map((m) => <option key={m.name} value={m.name}>{m.label ?? m.name}</option>)}
               </select>
             </label>
           );

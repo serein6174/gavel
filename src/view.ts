@@ -68,6 +68,8 @@ export interface TemplateView {
   domainLabel: string;
   workspace: 'git' | 'folder';
   roles: { name: string; label: string; default: string; optional?: boolean }[];
+  // 你给这个流程存过自己的模型选择
+  rolesSaved?: boolean;
   // 除需求之外的参数，新建时可以改
   params: { name: string; label: string; default?: string }[];
   // 模板里写的花费上限（美元）
@@ -138,7 +140,13 @@ export interface GavelApi {
   checkRoles(templateId: string, roles: Record<string, string>): Promise<{ errors: string[]; warnings: string[] }>;
   newRun(repo: string, request: string, templateId: string, roles: Record<string, string>, opts?: { params?: Record<string, string>; budgetUsd?: number; pageCheck?: boolean }): Promise<string>;
   // 可以绑到角色上的模型：两个命令行代理，加上设置里登记的接口模型
-  listModels(refresh?: boolean): Promise<{ name: string; label?: string; tools: boolean; unpriced?: boolean }[]>;
+  // available：这台机器上用得了（命令行装好了、接口模型有密钥）
+  listModels(refresh?: boolean): Promise<{ name: string; label?: string; tools: boolean; unpriced?: boolean; available?: boolean }[]>;
+  // 新建时每一步用什么模型：picked 是这次自己选的（不动），其余用流程默认，用不了的换成能用的
+  fillRoles(templateId: string, picked?: Record<string, string>): Promise<{ roles: Record<string, string>; replaced: { role: string; from: string; to: string }[] }>;
+  // 存成这个流程的默认模型；reset 回到流程自带的
+  saveRoles(templateId: string, roles: Record<string, string>): Promise<void>;
+  resetRoles(templateId: string): Promise<void>;
   // 各个订阅现在的额度用量
   quotas(): Promise<import('./quota.ts').Quota[]>;
   // API 服务商：一个地址一把密钥，下面挂多个模型
