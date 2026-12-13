@@ -1,6 +1,6 @@
 gavel: 1
 name: 写到测试通过
-description: 主笔直接按需求改，改完自动跑测试，不过就自动打回去修；测试过了再换一个模型复核。中间不打断你，到复核才叫你。
+description: 主笔按需求修改后自动运行测试，未通过则自动退回修复；测试通过后换一个模型复核。中途无需介入，到复核时才需要你确认。
 
 params:
   request: { type: text, label: 需求 }
@@ -34,7 +34,7 @@ stages:
         gate: auto
 
       - id: tests
-        name: 跑测试
+        name: 运行测试
         kind: run
         command: ${params.test_command}
         timeout_sec: 600

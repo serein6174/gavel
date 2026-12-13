@@ -1,4 +1,4 @@
-// 设置页的「接入点」（隐藏窗口）：添加一个接入点、拉取模型列表、加模型、试调用、在新建运行里能选到。
+// 设置页的「接入点」（隐藏窗口）：添加一个接入点、拉取模型列表、添加模型、试调用、在新建运行里能选到。
 // 密钥走环境变量，不碰系统钥匙串；接口是本机起的假服务，不访问外网。
 // GAVEL_HOME=<空目录> node test/gui-providers.mjs <截图目录>
 import { _electron as electron } from 'playwright-core';
@@ -29,7 +29,7 @@ const click = (t) => page.locator('button', { hasText: t }).first().click();
 try {
   await click('设置');
   await click('添加');
-  await page.fill('input[aria-label="名字"]', '测试网关');
+  await page.fill('input[aria-label="名称"]', '测试网关');
   await page.fill('input[aria-label="接口地址"]', 'not-a-url');
   await page.locator('button', { hasText: /^保存$/ }).last().click();
   await page.waitForSelector('text=接口地址要以 http');
@@ -41,7 +41,7 @@ try {
 
   // 一把密钥，拉出好几个模型，点两个加进来
   await click('拉取模型');
-  await page.waitForSelector('text=接口里有 3 个模型');
+  await page.waitForSelector('text=接口提供 3 个模型');
   await page.locator('[data-provider="测试网关"] button', { hasText: 'alpha-chat' }).click();
   await page.waitForSelector('[data-model="alpha-chat"]');
   await page.locator('[data-provider="测试网关"] button', { hasText: 'beta-coder' }).click();

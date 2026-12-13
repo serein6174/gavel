@@ -93,7 +93,7 @@ export async function callApi(c: AgentCall, m: ApiModel, signal?: AbortSignal): 
       // 这个接口或这个模型不支持工具调用：退回到只看提示词，并让人知道
       useTools = false;
       // 要动手的步骤没有工具就什么都做不了，不能悄悄退回
-      if (canWrite || canRun) throw fail(`模型 ${m.name} 的接口不支持工具调用（返回 ${res.status}），没法改文件，这一步请换一个模型：${body.slice(0, 200)}`);
+      if (canWrite || canRun) throw fail(`模型 ${m.name} 的接口不支持工具调用（返回 ${res.status}），无法修改文件，请为该步骤更换模型：${body.slice(0, 200)}`);
       c.onEvent?.('text', `模型 ${m.name} 的接口不支持工具调用，这一步它读不了文件，只能根据给它的内容回答`);
       ({ res, body } = await post());
     }

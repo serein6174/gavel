@@ -17,7 +17,7 @@ export function outlineOf(t: Template): OutlineNode[] {
       human: n.kind === 'chat' || n.kind === 'deliver',
       roles: roles.map(roleLabel),
       roleIds: roles,
-      note: n.kind === 'run' ? n.command : n.kind === 'parallel' && n.blind !== false ? '对你匿名' : undefined,
+      note: n.kind === 'run' ? n.command : n.kind === 'parallel' && n.blind !== false ? '匿名' : undefined,
     };
   });
   return walk(t.stages);

@@ -13,5 +13,5 @@ export function stageLabel(run: { stages: { id: string; name: string }[] }, id: 
 }
 
 export const STATUS_TEXT: Record<string, string> = {
-  running: '模型干活中', waiting: '等你拍板', chat: '等你回复', paused: '已暂停', error: '出错', done: '已完成',
+  running: '运行中', waiting: '待确认', chat: '待回复', paused: '已暂停', error: '出错', done: '已完成',
 };

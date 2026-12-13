@@ -6,8 +6,8 @@ import { api, STATUS_TEXT } from '../api.ts';
 const clean = (e: any) => String(e?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 
 const GROUPS: { title: string; match: (t: TodoView) => boolean }[] = [
-  { title: '等你拍板', match: (t) => t.status === 'waiting' || t.status === 'chat' },
-  { title: '还没跑', match: (t) => t.status === 'new' },
+  { title: '待确认', match: (t) => t.status === 'waiting' || t.status === 'chat' },
+  { title: '未开始', match: (t) => t.status === 'new' },
   { title: '进行中', match: (t) => t.status === 'running' || t.status === 'paused' || t.status === 'error' },
   { title: '已完成', match: (t) => t.status === 'done' || t.status === 'gone' },
 ];
@@ -71,7 +71,7 @@ export function TodosPage({ runs, onOpenRun }: { runs: Record<string, RunView>; 
       try { await start(t); ok++; } catch (e) { failed.push(clean(e)); }
     }
     setSelected([]);
-    setNote(`已经开始 ${ok} 条${failed.length ? `，${failed.length} 条没跑起来` : ''}。轮到你拍板时会出现在「等你拍板」里。`);
+    setNote(`已开始 ${ok} 条${failed.length ? `，${failed.length} 条启动失败` : ''}。需要确认时会出现在「待确认」中。`);
     if (failed.length) setError([...new Set(failed)].join('；'));
   });
 
@@ -84,15 +84,15 @@ export function TodosPage({ runs, onOpenRun }: { runs: Record<string, RunView>; 
       <div className="mx-auto max-w-3xl space-y-6 p-8">
         <div>
           <h1 className="text-xl font-semibold">待办</h1>
-          <p className="mt-1 text-sm text-mute">想到什么先记下来，有空再让流程去跑。复核时选「留作待办」的问题也会出现在这里。</p>
+          <p className="mt-1 text-sm text-mute">随时记录想做的事，之后交给流程运行。复核时转为待办的问题也会出现在这里。</p>
         </div>
 
         <div className="space-y-2 rounded-lg border border-line bg-panel p-4">
-          <textarea aria-label="待办内容" className={`${field} h-20 w-full resize-none`} placeholder="要做什么？一条待办就是一次运行的需求。" value={text} onChange={(e) => setText(e.target.value)} />
+          <textarea aria-label="待办内容" className={`${field} h-20 w-full resize-none`} placeholder="描述要完成的任务。每条待办对应一次运行。" value={text} onChange={(e) => setText(e.target.value)} />
           <div className="flex gap-2">
-            <input aria-label="仓库" className={`${field} min-w-0 flex-1 font-mono`} placeholder="在哪个仓库里做" value={repo} onChange={(e) => setRepo(e.target.value)} />
+            <input aria-label="仓库" className={`${field} min-w-0 flex-1 font-mono`} placeholder="目标仓库路径" value={repo} onChange={(e) => setRepo(e.target.value)} />
             <button className={`${btn} border border-line hover:border-accent-dim`} onClick={async () => { const p = await api.pickRepo(); if (p) setRepo(p); }}>选择…</button>
-            <button className={`${btn} bg-accent font-medium text-bg hover:brightness-110`} disabled={busy === 'add' || !text.trim() || !repo.trim()} onClick={add}>记下</button>
+            <button className={`${btn} bg-accent font-medium text-bg hover:brightness-110`} disabled={busy === 'add' || !text.trim() || !repo.trim()} onClick={add}>添加</button>
           </div>
         </div>
         {note && <p className="text-sm text-accent">{note}</p>}
@@ -101,7 +101,7 @@ export function TodosPage({ runs, onOpenRun }: { runs: Record<string, RunView>; 
         {GROUPS.map((g) => {
           const list = todos.filter(g.match);
           if (!list.length) return null;
-          const isNew = g.title === '还没跑';
+          const isNew = g.title === '未开始';
           return (
             <div key={g.title}>
               <div className="mb-2 flex items-center gap-3 text-xs text-mute">
@@ -109,11 +109,11 @@ export function TodosPage({ runs, onOpenRun }: { runs: Record<string, RunView>; 
                 {isNew && fresh.length > 1 && (
                   <>
                     <button className="hover:text-ink" onClick={() => setSelected(selected.length === fresh.length ? [] : fresh.map((t) => t.id))}>
-                      {selected.length === fresh.length ? '都不选' : '全选'}
+                      {selected.length === fresh.length ? '取消全选' : '全选'}
                     </button>
                     {selected.length > 0 && (
                       <button className="rounded-md bg-accent px-2.5 py-1 text-xs font-medium text-bg disabled:opacity-40" disabled={busy === 'batch'} onClick={runSelected}>
-                        在后台跑选中的 {selected.length} 条
+                        后台运行选中的 {selected.length} 条
                       </button>
                     )}
                   </>
@@ -134,22 +134,22 @@ export function TodosPage({ runs, onOpenRun }: { runs: Record<string, RunView>; 
                           <div className="whitespace-pre-wrap text-sm">{t.text}</div>
                           <div className="mt-1 truncate text-xs text-mute">
                             {t.repoName}
-                            {t.source && '　·　复核时留下的'}
-                            {t.status !== 'new' && `　·　${t.status === 'gone' ? '对应的运行已经不在了' : STATUS_TEXT[t.status]}${t.stageName ? `（${t.stageName}）` : ''}`}
+                            {t.source && '　·　来自复核'}
+                            {t.status !== 'new' && `　·　${t.status === 'gone' ? '对应的运行已删除' : STATUS_TEXT[t.status]}${t.stageName ? `（${t.stageName}）` : ''}`}
                           </div>
                         </div>
                         {t.status === 'new' && tpl ? (
                           <>
-                            <select aria-label="用哪个流程" className={`shrink-0 ${small}`} value={tpl.id} onChange={(e) => set(t.id, { templateId: e.target.value, roles: undefined, params: undefined, budget: undefined })}>
+                            <select aria-label="选择流程" className={`shrink-0 ${small}`} value={tpl.id} onChange={(e) => set(t.id, { templateId: e.target.value, roles: undefined, params: undefined, budget: undefined })}>
                               {templates.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
                             </select>
                             <button className={`${btn} border border-line hover:border-accent-dim ${open === t.id ? 'text-accent' : ''}`} onClick={() => setOpen(open === t.id ? null : t.id)}>选项</button>
-                            <button className={`${btn} bg-accent font-medium text-bg hover:brightness-110`} disabled={busy === t.id || budgetBad(t)} onClick={() => runOne(t)}>跑这条</button>
+                            <button className={`${btn} bg-accent font-medium text-bg hover:brightness-110`} disabled={busy === t.id || budgetBad(t)} onClick={() => runOne(t)}>开始运行</button>
                           </>
                         ) : t.runId && t.status !== 'gone' ? (
-                          <button className={`${btn} border border-line hover:border-accent-dim`} onClick={() => onOpenRun(t.runId!)}>{t.status === 'waiting' || t.status === 'chat' ? '去拍板' : '查看'}</button>
+                          <button className={`${btn} border border-line hover:border-accent-dim`} onClick={() => onOpenRun(t.runId!)}>{t.status === 'waiting' || t.status === 'chat' ? '去确认' : '查看'}</button>
                         ) : null}
-                        <button className={`${btn} text-mute hover:text-bad`} title="删掉这条待办（不影响已经开始的运行）" disabled={busy === t.id} onClick={() => act(t.id, () => api.removeTodo(t.id))}>删除</button>
+                        <button className={`${btn} text-mute hover:text-bad`} title="删除这条待办（不影响已开始的运行）" disabled={busy === t.id} onClick={() => act(t.id, () => api.removeTodo(t.id))}>删除</button>
                       </div>
 
                       {open === t.id && t.status === 'new' && tpl && (
@@ -182,7 +182,7 @@ export function TodosPage({ runs, onOpenRun }: { runs: Record<string, RunView>; 
             </div>
           );
         })}
-        {!todos.length && <p className="text-sm text-mute">还没有待办。</p>}
+        {!todos.length && <p className="text-sm text-mute">暂无待办。</p>}
       </div>
     </div>
   );

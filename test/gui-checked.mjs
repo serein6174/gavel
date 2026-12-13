@@ -1,4 +1,4 @@
-// 自动档、跑命令、叫你的原因、原因标签在界面里走一遍（隐藏窗口，用假模型，不调真实模型）：
+// 自动档、跑命令、需要确认的原因、原因标签在界面里走一遍（隐藏窗口，用假模型，不调真实模型）：
 // GAVEL_HOME=<空目录> GAVEL_FAKE_AGENTS=<假模型脚本> node test/gui-checked.mjs <截图目录> <测试仓库>
 // 假模型脚本用 test/engine/fake/default.json 的副本（复核第一次不通过）。
 import { _electron as electron } from 'playwright-core';
@@ -30,19 +30,19 @@ try {
   // 主笔自动通过；跑命令之前先问
   await card('允许「检查」执行这条命令吗？');
   await page.screenshot({ path: join(out, 'k2-allow.png') });
-  await click('允许，这个仓库以后不再问');
+  await click('允许，此仓库不再询问');
 
-  // 检查第一次不过 → 自动打回 → 修好 → 检查通过 → 复核不通过，出状况才叫人
-  await card('拍板：复核结论');
-  await page.waitForSelector('text=叫你的原因：');
+  // 检查第一次不过 → 自动退回 → 修好 → 检查通过 → 复核不通过，出状况才叫人
+  await card('待确认：复核结论');
+  await page.waitForSelector('text=需要确认的原因：');
   await page.screenshot({ path: join(out, 'k3-why.png') });
   await click('仍然接受');
-  await page.waitForSelector('text=原因（可不选）');
+  await page.waitForSelector('text=原因（可选）');
   await click('问题太小，不值得修');
   await page.screenshot({ path: join(out, 'k4-reason.png') });
   await click('提交');
   await card('合并到仓库');
-  await click('先不合并');
+  await click('暂不合并');
   await page.waitForSelector('text=已完成。改动在分支');
   await page.screenshot({ path: join(out, 'k5-done.png') });
   console.log('checked OK');

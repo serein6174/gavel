@@ -21,13 +21,13 @@ async function approve(ctx: Ctx, stage: StageSpec, command: string): Promise<voi
     summary: `${command}\n\n在工作区里执行：${ctx.ws.workPath()}\n命令来自这次运行用的流程模板。`,
     artifacts: [],
     actions: [
-      { key: 'y', label: '允许，这个仓库以后不再问' },
-      { key: 'o', label: '只允许这一次' },
-      { key: 'n', label: '不执行，先停下', danger: true },
+      { key: 'y', label: '允许，此仓库不再询问' },
+      { key: 'o', label: '仅允许本次' },
+      { key: 'n', label: '不执行，暂停运行', danger: true },
     ],
   }, false);
   await decide(ctx, stage, ans.key === 'n' ? 'command-denied' : 'command-allowed', command);
-  if (ans.key === 'n') throw new Pause(`没有执行「${stage.name}」的命令，运行已暂停`);
+  if (ans.key === 'n') throw new Pause(`未执行「${stage.name}」的命令，运行已暂停`);
   if (ans.key === 'y') {
     // 卡片可能挂了很久，期间设置也许改过：重新读一遍再追加，免得把别的改动盖掉
     const now = await loadSettings();
@@ -48,7 +48,7 @@ export const run: KindHandler = {
 
   async produce(ctx, stage, a) {
     const command = commandOf(ctx, stage);
-    if (!command.trim()) throw new Error(`「${stage.name}」要执行的命令是空的。空命令会被当成通过，所以不执行；请检查新建运行时填的参数`);
+    if (!command.trim()) throw new Error(`「${stage.name}」要执行的命令为空。空命令会被视为通过，因此不予执行；请检查新建运行时填写的参数`);
     await approve(ctx, stage, command);
     const head = await alignWorkspace(ctx, stage);
     ctx.desk.progress(ctx.run, { stage: stage.id, label: stage.id, kind: 'cmd', text: command, at: new Date().toISOString() });
@@ -62,7 +62,7 @@ export const run: KindHandler = {
     const json = join(dir, ctx.pack.types.check.file);
     const report = join(dir, 'check.md');
     await writeFile(json, JSON.stringify(check, null, 2));
-    await writeFile(report, `# ${stage.name}：${check.passed ? '通过' : '没有通过'}\n\n\`${command}\`　退出码 ${check.exitCode}　用时 ${check.seconds} 秒\n\n\`\`\`\n${tail}\n\`\`\`\n`);
+    await writeFile(report, `# ${stage.name}：${check.passed ? '通过' : '未通过'}\n\n\`${command}\`　退出码 ${check.exitCode}　用时 ${check.seconds} 秒\n\n\`\`\`\n${tail}\n\`\`\`\n`);
     return { outputs: { main: json, report } };
   },
 
@@ -73,14 +73,14 @@ export const run: KindHandler = {
     const target = loop && stageById(ctx, loop.feedback.to);
     const rounds = loop ? iterOf(ctx.run, loop.loop) : 0;
     const ans = await ask(ctx, stage, {
-      title: `拍板：${stage.name}${check.passed ? '通过' : '没有通过'}`,
+      title: `待确认：${stage.name}${check.passed ? '通过' : '未通过'}`,
       artifacts: [{ kind: 'markdown', label: ctx.pack.types.check.label, path: outputFile(ctx.run, a, 'report') }],
       actions: [
         check.passed
           ? { key: 'y', label: `继续，进入${nextName(ctx, stage)}` }
-          : { key: 'y', label: '仍然继续（忽略失败）', reasons: ['失败和这次改动无关', '环境问题', '之后再修', '其他'] },
-        ...(target && !check.passed ? [{ key: 'f', label: `打回${target.name}修复${rounds >= loop!.max ? `（已循环 ${rounds} 轮）` : ''}` }] : []),
-        { key: 'r', label: '重新跑一遍' },
+          : { key: 'y', label: '仍然继续（忽略失败）', reasons: ['失败与本次改动无关', '环境问题', '之后再修', '其他'] },
+        ...(target && !check.passed ? [{ key: 'f', label: `退回${target.name}修复${rounds >= loop!.max ? `（已循环 ${rounds} 轮）` : ''}` }] : []),
+        { key: 'r', label: '重新执行' },
       ],
     });
     if (ans.key === 'y') { await decide(ctx, stage, 'accept', undefined, ans.reason); return { type: 'passed', value: true }; }
@@ -96,10 +96,10 @@ export const run: KindHandler = {
     if (broken) {
       return {
         outcome: { type: 'passed', value: false, feedback: failure(check) }, must: true,
-        issue: `${stage.name}的命令没能正常跑起来（${broken}，退出码 ${check.exitCode}）。这多半是环境问题：工作区是新建的，可能还没装依赖`,
+        issue: `${stage.name}的命令未能正常执行（${broken}，退出码 ${check.exitCode}）。可能是环境问题：工作区为新建，依赖可能尚未安装`,
       };
     }
     // 不在循环里就没处打回，只能叫人
-    return { outcome: { type: 'passed', value: false, feedback: failure(check) }, issue: `${stage.name}没有通过（退出码 ${check.exitCode}）`, must: !feedbackLoop(ctx, stage) };
+    return { outcome: { type: 'passed', value: false, feedback: failure(check) }, issue: `${stage.name}未通过（退出码 ${check.exitCode}）`, must: !feedbackLoop(ctx, stage) };
   },
 };

@@ -54,7 +54,7 @@ export const execute: KindHandler = {
       const editable = previews.filter((f) => /\.(md|markdown|txt)$/i.test(f));
       const drafts = await Promise.all(editable.map((f) => editCopy(ctx, stage, join(ctx.ws.workPath(), f))));
       const ans = await ask(ctx, stage, {
-        title: `拍板：${stage.name}产出`,
+        title: `待确认：${stage.name}产出`,
         summary: '改动统计：\n' + ((await ctx.ws.diffStat()) || '（无改动）'),
         artifacts: [
           // 写文档时把成稿本身摆在最前面，比看差异舒服
@@ -64,9 +64,9 @@ export const execute: KindHandler = {
         ],
         actions: [
           { key: 'y', label: `交给${nextName(ctx, stage)}` },
-          ...editable.map((f, i) => ({ key: `e${i}`, label: editable.length > 1 ? `我来改 ${f}` : '我来改一下', input: 'edit' as const, editPath: drafts[i] })),
-          { key: 'r', label: '附意见，在当前基础上继续改', input: 'text', inputPrompt: `给${stage.name}的修改意见` },
-          { key: 'x', label: '推倒重来（回到基线重新实现）', danger: true },
+          ...editable.map((f, i) => ({ key: `e${i}`, label: editable.length > 1 ? `编辑 ${f}` : '编辑文稿', input: 'edit' as const, editPath: drafts[i] })),
+          { key: 'r', label: '附意见，继续修改', input: 'text', inputPrompt: `给${stage.name}的修改意见` },
+          { key: 'x', label: '放弃改动，重新实现', danger: true },
         ],
       });
       if (/^e\d+$/.test(ans.key)) {
@@ -83,7 +83,7 @@ export const execute: KindHandler = {
       if (ans.key === 'y') { await decide(ctx, stage, 'approve'); return { type: 'final' }; }
       if (ans.key === 'r') {
         // 空意见会被当成从头重来，白丢一版
-        if (!ans.text?.trim()) { ctx.desk.notice(ctx.run, 'warn', '没有写修改意见，没有重跑'); continue; }
+        if (!ans.text?.trim()) { ctx.desk.notice(ctx.run, 'warn', '未填写修改意见，未重新运行'); continue; }
         await decide(ctx, stage, 'revise', ans.text);
         return { type: 'redo', feedback: ans.text };
       }
@@ -95,6 +95,6 @@ export const execute: KindHandler = {
   async auto(ctx, stage) {
     // 看这一轮有没有改东西，而不是看相对基线的累计改动：修复轮什么都没改也要算状况
     const unchanged = pending(ctx, stage).meta?.changed === false;
-    return { outcome: { type: 'final' }, issue: unchanged ? `${stage.name}这一轮没有产生任何改动` : undefined };
+    return { outcome: { type: 'final' }, issue: unchanged ? `${stage.name}本轮没有产生任何改动` : undefined };
   },
 };

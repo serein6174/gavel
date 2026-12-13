@@ -195,7 +195,7 @@ ${parts.join('\n\n') || '（还没有产出）'}`;
 
   answer(id: string, a: Answer) {
     const l = this.runs.get(id);
-    if (!l?.answer) throw new Error('这个运行当前没有待拍板的卡片');
+    if (!l?.answer) throw new Error('该运行当前没有待确认的事项');
     const resolve = l.answer;
     l.answer = undefined;
     l.card = undefined;
@@ -206,7 +206,7 @@ ${parts.join('\n\n') || '（还没有产出）'}`;
 
   chat(id: string, text: string | null) {
     const l = this.runs.get(id);
-    if (!l?.chatReply) throw new Error('这个运行当前不在等你回复');
+    if (!l?.chatReply) throw new Error('该运行当前未在等待回复');
     const resolve = l.chatReply;
     l.chatReply = undefined;
     if (text !== null && text.trim()) l.chat.push({ who: 'me', text });

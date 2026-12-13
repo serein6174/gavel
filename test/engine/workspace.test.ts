@@ -57,7 +57,7 @@ test('不是仓库、没有提交时给出中文错误', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'gavel-test-plain-'));
   await assert.rejects(createGitWorkspace(dir, 'r3'), /不是 git 仓库/);
   execFileSync('git', ['init', '-q'], { cwd: dir });
-  await assert.rejects(createGitWorkspace(dir, 'r3'), /还没有任何提交/);
+  await assert.rejects(createGitWorkspace(dir, 'r3'), /尚无任何提交/);
 });
 
 test('新建工作区：文件夹不存在、不是仓库、没有提交，各缺什么说清楚；补上之后就能用', async () => {
@@ -66,7 +66,7 @@ test('新建工作区：文件夹不存在、不是仓库、没有提交，各�
   // 文件夹还不存在
   const fresh = join(base, 'fresh', 'project');
   const a = await inspectWorkspace(fresh, 'git');
-  assert.ok(!a.ok && a.step === 'create' && a.message.includes('还不存在'));
+  assert.ok(!a.ok && a.step === 'create' && a.message.includes('不存在'));
   await initWorkspace(fresh, 'git');
   assert.deepEqual(await inspectWorkspace(fresh, 'git'), { ok: true });
   assert.equal((await createGitWorkspace(fresh, 'n1')).baseBranch, 'main');
@@ -105,6 +105,6 @@ test('新建工作区：文件夹不存在、不是仓库、没有提交，各�
   const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo }).toString();
   await initWorkspace(repo, 'git');
   assert.equal(execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo }).toString(), head);
-  await assert.rejects(initWorkspace(homedir(), 'git'), /不能把 .* 整个当成工作区/);
+  await assert.rejects(initWorkspace(homedir(), 'git'), /不能将 .* 整体作为工作区/);
   await assert.rejects(inspectWorkspace(join(plain, 'README.md'), 'git'), /是一个文件，不是文件夹/);
 });

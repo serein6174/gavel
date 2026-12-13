@@ -1,4 +1,4 @@
-// 流程模板页（隐藏窗口，不调模型）：看流程图、复制自带模板、有问题的模板指出第几行。
+// 流程模板页（隐藏窗口，不调模型）：看流程图、复制内置模板、有问题的模板指出第几行。
 // GAVEL_HOME=<空目录> node test/gui-templates.mjs <截图目录>
 import { _electron as electron } from 'playwright-core';
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
@@ -25,13 +25,13 @@ try {
   await page.waitForSelector('[data-stage="merge"]');
   await page.waitForSelector('text=最多 3 轮');
   await page.screenshot({ path: join(out, 't1-lanes.png') });
-  if (await page.locator('button', { hasText: /^保存$/ }).count()) throw new Error('自带的模板不该有保存按钮');
+  if (await page.locator('button', { hasText: /^保存$/ }).count()) throw new Error('内置的模板不该有保存按钮');
 
-  // 复制一份成自己的
-  await click('复制一份');
+  // 创建副本成自己的
+  await click('创建副本');
   await page.fill('input[aria-label="新模板的编号"]', 'my-tested');
   await click('复制');
-  await page.waitForSelector('text=my-tested　自己的');
+  await page.waitForSelector('text=my-tested　自定义');
   await page.waitForSelector('button:has-text("保存")');
   if (!existsSync(join(process.env.GAVEL_HOME, 'templates/my-tested/template.yaml'))) throw new Error('复制出来的模板没有落盘');
   await page.screenshot({ path: join(out, 't2-copied.png') });

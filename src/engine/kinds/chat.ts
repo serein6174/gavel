@@ -6,7 +6,7 @@ import { attemptDir, nodeOf, outputFile } from '../../state.ts';
 import { agent, ask, decide, editCopy, goBack, humanAttempt, inputVars, nextName, pending, promptText, read, save, stageDirOf, takeEdit, typeOf, type KindHandler } from '../ctx.ts';
 
 export const chat: KindHandler = {
-  subtitle: () => '我 + 1 个模型：一起发散、定方向',
+  subtitle: () => '你 + 1 个模型：共同讨论并确定方向',
 
   async produce(ctx, stage, a) {
     const { run, desk } = ctx;
@@ -56,13 +56,13 @@ export const chat: KindHandler = {
       const file = outputFile(ctx.run, a, 'main');
       const draft = await editCopy(ctx, stage, file);
       const ans = await ask(ctx, stage, {
-        title: `拍板：${type.label}`,
+        title: `待确认：${type.label}`,
         summary: await read(file),
         artifacts: [{ kind: 'markdown', label: type.label, path: file }],
         actions: [
           { key: 'y', label: `通过，进入${nextName(ctx, stage)}` },
-          { key: 'e', label: `直接编辑${type.short ?? type.label}`, input: 'edit', editPath: draft },
-          { key: 'c', label: '回去继续聊，再重新生成' },
+          { key: 'e', label: `编辑${type.short ?? type.label}`, input: 'edit', editPath: draft },
+          { key: 'c', label: '继续对话后重新生成' },
         ],
       });
       if (ans.key === 'y') { await decide(ctx, stage, 'approve'); return { type: 'final' }; }

@@ -24,7 +24,7 @@ test('记下、改、删；同时加几条不互相盖掉', async () => {
   assert.equal((await listTodos()).find((t) => t.id === made[0].id)!.runId, 'r1');
   for (const t of made) await removeTodo(t.id);
   assert.equal((await listTodos()).length, before);
-  assert.throws(() => addTodo({ text: '  ', repo: '/r' }), /内容是空的/);
+  assert.throws(() => addTodo({ text: '  ', repo: '/r' }), /内容不能为空/);
   await assert.rejects(removeTodo('nope'), /没有编号为 nope 的待办/);
 });
 
@@ -40,11 +40,11 @@ test('复核时把问题留作待办：每条问题一条，记完回到同一�
   ] });
   await drive(run, desk);
   assert.ok(desk.exhausted && run.done);
-  assert.ok(desk.cards[1].actions.includes('把问题留作待办（这次不修）'));
+  assert.ok(desk.cards[1].actions.includes('转为待办（本次不修复）'));
   const mine = (await listTodos()).filter((t) => t.source?.runId === run.id);
   assert.deepEqual(mine.map((t) => [t.text, t.repo, t.templateId, t.source?.stage]), [['README 里加用法说明', repo, 'quick', 'verify']]);
   assert.ok(run.decisions.some((d) => d.action === 'to-todo'));
-  assert.ok(desk.notices.some((n) => n.text === '已留作待办 1 条'));
+  assert.ok(desk.notices.some((n) => n.text === '已转为待办 1 条'));
 });
 
 test('命令行：todo add / list / run / rm', () => {
@@ -59,7 +59,7 @@ test('命令行：todo add / list / run / rm', () => {
   const script = useFakeWith((rs) => rs.filter((r) => !(r.when === '你是复核工程师' && r.times === 1)));
   // 只喂主笔卡的答案：复核跑完后输入结束，运行停在复核
   const first = gavel(['todo', 'run', id], 'y\n');
-  assert.match(first.out, /模板 quick[\s\S]*拍板：主笔产出/);
+  assert.match(first.out, /模板 quick[\s\S]*待确认：主笔产出/);
   assert.equal(readCalls(script)[0].prompt.includes('把问候语改成你好'), true);
   assert.match(gavel(['todo', 'list']).out, new RegExp(`${id} {2}进行中（复核）`));
   assert.match(gavel(['todo', 'run', id]).out, /这条待办已经跑过了（运行 \S+），用 gavel resume/);

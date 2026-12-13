@@ -82,7 +82,7 @@ const BAD: [string, (t: string) => string, string, string?][] = [
   ['judge 输出类型和候选不一致', (t) => t.replace('prompt: builtin:judge-merge\n    output: { type: plan }', 'prompt: builtin:judge-merge\n    output: { type: brief }'), 'judge 的输出类型'],
   ['引用排在后面的积木', (t) => t.replace('inputs: [brief]\n    system: builtin:plan-system', 'inputs: [review]\n    system: builtin:plan-system'), '只能引用排在它前面的积木', 'inputs: [review]'],
   ['gate 写错', (t) => t.replace('output: { type: brief }\n    gate: always', 'output: { type: brief }\n    gate: sometimes'), 'gate 只能写 always、on-issue 或 auto', 'gate: sometimes'],
-  ['交付不能自动', (t) => t.replace('action: merge\n    gate: always', 'action: merge\n    gate: auto'), '交付这一步永远要你拍板'],
+  ['交付不能自动', (t) => t.replace('action: merge\n    gate: always', 'action: merge\n    gate: auto'), '交付步骤始终需要你确认'],
   ['还没实现的字段', (t) => t.replace('kind: chat', 'kind: chat\n    when: plan.passed'), '还不支持', 'when: plan.passed'],
   ['预算写错', (t) => t.replace('stages:\n', 'limits: { budget_usd: -1 }\n\nstages:\n'), 'budget_usd 应该是大于 0 的数字'],
   ['run 缺命令', (t) => t.replace('      - id: verify\n', RUN.replace('        command: npm test\n', '') + '      - id: verify\n'), 'run 缺少要执行的命令'],

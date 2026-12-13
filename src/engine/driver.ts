@@ -29,7 +29,7 @@ export async function createRun(
   // params：模板里除需求之外的参数；budgetUsd：花费上限，不给就用模板里写的
   opts: { params?: Record<string, string>; budgetUsd?: number } = {},
 ): Promise<RunV2> {
-  if (!request.trim()) throw new Error('需求为空');
+  if (!request.trim()) throw new Error('需求不能为空');
   const dir = templateDir(templateId);
   if (!dir) throw new Error(`没有名为 ${templateId} 的模板`);
   const t = await loadTemplate(dir, codePack);
@@ -40,14 +40,14 @@ export async function createRun(
   const params: Record<string, string> = {};
   for (const [k, p] of Object.entries(t.params)) {
     const v = k === 'request' ? request : (opts.params?.[k] ?? p.default);
-    if (v === undefined) throw new Error(`这个流程需要参数「${p.label ?? k}」（${k}），还没有给`);
+    if (v === undefined) throw new Error(`此流程需要参数「${p.label ?? k}」（${k}），尚未提供`);
     params[k] = v;
   }
   for (const k of Object.keys(opts.params ?? {})) if (!(k in t.params)) throw new Error(`模板里没有参数 ${k}`);
   params.request = request;
   for (const s of order(t)) {
     if (s.kind === 'run' && !s.command!.replace(/\$\{params\.([\w-]+)\}/g, (_m, k: string) => params[k] ?? '').trim()) {
-      throw new Error(`「${s.name}」要执行的命令是空的，请填上对应的参数`);
+      throw new Error(`「${s.name}」要执行的命令为空，请填写对应的参数`);
     }
   }
   // 明确给 0 表示这次不设上限；没给就用模板里写的
@@ -140,17 +140,17 @@ async function withinBudget(ctx: Ctx, stage: StageSpec): Promise<boolean> {
   if (!run.budgetUsd || run.costUsd < run.budgetUsd) return true;
   const step = run.budgetStep ?? run.budgetUsd;
   const ans = await ask(ctx, stage, {
-    title: `已经花了 $${run.costUsd.toFixed(2)}，到了预算上限 $${run.budgetUsd.toFixed(2)}`,
-    summary: `接下来要跑的是「${stage.name}」。\n花费只统计得到 claude 命令行和写了价格的接口模型，codex 命令行的不在内。`,
+    title: `已花费 $${run.costUsd.toFixed(2)}，达到预算上限 $${run.budgetUsd.toFixed(2)}`,
+    summary: `下一步是「${stage.name}」。\n花费仅统计 claude 命令行和已填写价格的接口模型，不含 codex 命令行。`,
     artifacts: [],
     actions: [
       { key: 'y', label: `追加 $${step.toFixed(2)}，继续` },
-      { key: 'n', label: '先停在这里' },
+      { key: 'n', label: '暂停运行' },
     ],
   }, false);
   if (ans.key !== 'y') {
     await decide(ctx, stage, 'budget-stop');
-    ctx.desk.notice(run, 'warn', '到了预算上限，运行已暂停');
+    ctx.desk.notice(run, 'warn', '已达预算上限，运行已暂停');
     return false;
   }
   run.budgetUsd += step;
@@ -166,7 +166,7 @@ async function settle(ctx: Ctx, stage: StageSpec, h: KindHandler): Promise<Outco
   // 自动打回也有上限：到了循环的轮数上限就必须叫人
   const loop = auto.outcome.type === 'passed' && !auto.outcome.value ? feedbackLoop(ctx, stage) : undefined;
   const atMax = loop && iterOf(ctx.run, loop.loop) >= loop.max;
-  const why = atMax ? `已经循环 ${iterOf(ctx.run, loop!.loop)} 轮，到了上限 ${loop!.max} 轮。${auto.issue ?? ''}`
+  const why = atMax ? `已循环 ${iterOf(ctx.run, loop!.loop)} 轮，达到上限 ${loop!.max} 轮。${auto.issue ?? ''}`
     : auto.must || (stage.gate === 'on-issue' && auto.issue) ? auto.issue
     : undefined;
   if (why) {
@@ -177,7 +177,7 @@ async function settle(ctx: Ctx, stage: StageSpec, h: KindHandler): Promise<Outco
   const o = auto.outcome;
   const action = o.type === 'passed' ? (o.value ? 'accept' : 'send-back') : 'approve';
   await recordDecision(ctx.run, stage.id, action, o.type === 'passed' ? o.feedback : undefined, { auto: true });
-  ctx.desk.notice(ctx.run, 'info', o.type === 'passed' && !o.value ? `「${stage.name}」没有通过，已自动打回修复` : `「${stage.name}」已自动通过`);
+  ctx.desk.notice(ctx.run, 'info', o.type === 'passed' && !o.value ? `「${stage.name}」未通过，已自动退回修复` : `「${stage.name}」已自动通过`);
   return o;
 }
 

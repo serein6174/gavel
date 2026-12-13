@@ -62,7 +62,7 @@ export async function copyTemplate(fromId: string, newId: string): Promise<void>
   const from = templateDir(fromId);
   if (!from) throw new Error(`没有名为 ${fromId} 的模板`);
   const to = join(USER_TEMPLATES, newId);
-  if (existsSync(to)) throw new Error(`已经有一份叫 ${newId} 的模板了`);
+  if (existsSync(to)) throw new Error(`已存在名为 ${newId} 的模板`);
   await mkdir(USER_TEMPLATES, { recursive: true });
   await cp(from, to, { recursive: true });
 }
@@ -70,6 +70,6 @@ export async function copyTemplate(fromId: string, newId: string): Promise<void>
 export async function deleteTemplate(id: string): Promise<void> {
   checkId(id);
   const dir = join(USER_TEMPLATES, id);
-  if (!existsSync(join(dir, 'template.yaml'))) throw new Error(isBuiltin(id) ? '自带的模板不能删' : `没有名为 ${id} 的模板`);
+  if (!existsSync(join(dir, 'template.yaml'))) throw new Error(isBuiltin(id) ? '内置模板不可删除' : `没有名为 ${id} 的模板`);
   await rm(dir, { recursive: true });
 }

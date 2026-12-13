@@ -180,7 +180,7 @@ export function validate(doc: unknown, pack: Pack): RawIssue[] {
     const kind: Kind = n.kind;
 
     if (!['always', 'on-issue', 'auto'].includes(n.gate)) err([...at, 'gate'], 'gate 只能写 always、on-issue 或 auto');
-    else if (kind === 'deliver' && n.gate !== 'always') err([...at, 'gate'], '交付这一步永远要你拍板，gate 只能写 always');
+    else if (kind === 'deliver' && n.gate !== 'always') err([...at, 'gate'], '交付步骤始终需要你确认，gate 只能写 always');
 
     // 角色
     const multi = kind === 'parallel' || kind === 'judge';

@@ -96,14 +96,14 @@ class GitWorkspace implements Workspace {
       title: `合并到仓库当前分支 ${await this.targetLabel()}？`,
       summary: `分支：${this.ref.branch}\n工作区：${this.ref.path}`,
       yes: `合并（${this.deliverHint()}）`,
-      no: '先不合并，我自己处理',
+      no: '暂不合并，自行处理',
       done: `已合并。${this.cleanupHint()}`,
     };
   }
 
   async deliver(message: string): Promise<{ ok: true } | { ok: false; reason: string }> {
     if (!(await g.isClean(this.ref.repo))) {
-      return { ok: false, reason: `仓库有未提交的改动，先处理后再手动合并：${this.deliverHint()}` };
+      return { ok: false, reason: `仓库有未提交的改动，请处理后手动合并：${this.deliverHint()}` };
     }
     await g.git(this.ref.repo, 'merge', '--no-ff', '-m', message, this.ref.branch);
     return { ok: true };
@@ -115,19 +115,19 @@ class GitWorkspace implements Workspace {
 class FolderWorkspace extends GitWorkspace {
   // 副本在新建运行时就建好了
   async ensure() {
-    if (!existsSync(this.ref.path)) throw new Error(`这次运行的工作副本不见了：${this.ref.path}`);
+    if (!existsSync(this.ref.path)) throw new Error(`找不到这次运行的工作副本：${this.ref.path}`);
   }
   async targetLabel() { return this.ref.repo; }
   deliverHint() { return `拷回 ${this.ref.repo}`; }
   describe() { return `工作副本：${this.ref.path}`; }
-  cleanupHint() { return `工作副本可以删掉：${this.ref.path}`; }
+  cleanupHint() { return `工作副本可以删除：${this.ref.path}`; }
   async deliverCard() {
     const files = await this.changedFiles();
     return {
-      title: `把写好的内容放回文件夹 ${basename(this.ref.repo)}？`,
-      summary: `文件夹：${this.ref.repo}\n会写入 ${files.length} 个文件：${files.slice(0, 8).join('、')}${files.length > 8 ? ' 等' : ''}`,
+      title: `将成稿放回文件夹 ${basename(this.ref.repo)}？`,
+      summary: `文件夹：${this.ref.repo}\n将写入 ${files.length} 个文件：${files.slice(0, 8).join('、')}${files.length > 8 ? ' 等' : ''}`,
       yes: '放回文件夹',
-      no: '先不放回，我自己处理',
+      no: '暂不放回，自行处理',
       done: `已放回 ${this.ref.repo}。${this.cleanupHint()}`,
     };
   }
@@ -143,7 +143,7 @@ class FolderWorkspace extends GitWorkspace {
       const now = (await readFile(target, 'utf8')).trimEnd();
       if (base === null || now !== base) clash.push(f);
     }
-    if (clash.length) return { ok: false, reason: `文件夹里这些文件在这次运行期间被改过或是新出现的，没有覆盖：${clash.join('、')}。稿子在 ${this.ref.path}，可以自己拷` };
+    if (clash.length) return { ok: false, reason: `文件夹中的以下文件在运行期间被修改或新增，未覆盖：${clash.join('、')}。成稿在 ${this.ref.path}，可手动复制` };
     for (const f of files) {
       await mkdir(dirname(join(this.ref.repo, f)), { recursive: true });
       await copyFile(join(this.ref.path, f), join(this.ref.repo, f));
@@ -176,7 +176,7 @@ export async function createGitWorkspace(repoArg: string, runId: string): Promis
   return {
     kind: 'git',
     repo,
-    baseSha: await g.headSha(repo).catch(() => { throw new Error('仓库还没有任何提交'); }),
+    baseSha: await g.headSha(repo).catch(() => { throw new Error('仓库尚无任何提交'); }),
     baseBranch: await g.currentBranch(repo),
     branch: `gavel/${runId}`,
     path: join(HOME, 'worktrees', `${basename(repo)}-${runId}`),
@@ -194,7 +194,7 @@ export async function inspectWorkspace(pathArg: string, kind: 'git' | 'folder'):
   const dir = resolve(pathArg);
   if (!(await isDir(dir))) {
     if (existsSync(dir)) throw new Error(`${dir} 是一个文件，不是文件夹`);
-    return { ok: false, step: 'create', message: kind === 'git' ? `文件夹 ${dir} 还不存在。要新建它，并初始化成 git 仓库吗？` : `文件夹 ${dir} 还不存在，要新建吗？` };
+    return { ok: false, step: 'create', message: kind === 'git' ? `文件夹 ${dir} 不存在。是否新建并初始化为 git 仓库？` : `文件夹 ${dir} 不存在，是否新建？` };
   }
   if (kind === 'folder') return { ok: true };
   const root = await g.repoRoot(dir).catch(() => null);
@@ -202,11 +202,11 @@ export async function inspectWorkspace(pathArg: string, kind: 'git' | 'folder'):
     const n = (await readdir(dir)).filter((x) => x !== '.DS_Store').length;
     return {
       ok: false, step: 'init',
-      message: `${dir} 还不是 git 仓库。Gavel 要在仓库里另开一个工作区干活，这样不会动你现有的文件。\n\n要在这里执行 git init${n ? `，并把现有的 ${n} 项内容做一次初始提交` : ''}吗？`,
+      message: `${dir} 不是 git 仓库。Gavel 会在仓库中另建工作区进行修改，不影响现有文件。\n\n是否在此执行 git init${n ? `，并为现有的 ${n} 项内容创建初始提交` : ''}？`,
     };
   }
   if (!(await g.headSha(root).catch(() => null))) {
-    return { ok: false, step: 'commit', message: `仓库 ${root} 还没有任何提交，Gavel 需要一个起点。\n\n要把现有的内容做一次初始提交吗？` };
+    return { ok: false, step: 'commit', message: `仓库 ${root} 尚无任何提交，Gavel 需要一个起点。\n\n是否为现有内容创建初始提交？` };
   }
   return { ok: true };
 }
@@ -215,7 +215,7 @@ export async function inspectWorkspace(pathArg: string, kind: 'git' | 'folder'):
 export async function initWorkspace(pathArg: string, kind: 'git' | 'folder'): Promise<void> {
   const dir = resolve(pathArg);
   // 在这些地方做「全部提交」会把整个家目录卷进去，直接拒绝
-  if (dir === resolve(homedir()) || dirname(dir) === dir) throw new Error(`不能把 ${dir} 整个当成工作区，请选一个具体的项目文件夹`);
+  if (dir === resolve(homedir()) || dirname(dir) === dir) throw new Error(`不能将 ${dir} 整体作为工作区，请选择具体的项目文件夹`);
   await mkdir(dir, { recursive: true });
   if (kind === 'folder') return;
   if (!(await g.repoRoot(dir).catch(() => null))) await g.git(dir, 'init', '-q', '-b', 'main');

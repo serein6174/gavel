@@ -11,7 +11,7 @@ page.on('console', (m) => m.type() === 'error' && console.log('console error:', 
 await page.waitForSelector('aside button:has-text("demo")');
 await page.locator('aside button', { hasText: 'demo' }).first().click();
 // 流水线上的阶段名来自模板：默认五步加上最后的合并
-await page.waitForSelector('div[title="查看这一步的产出"]');
+await page.waitForSelector('div[title="查看该步骤的产出"]');
 // 流程图上的步骤来自模板：默认五步加上最后的合并
 const names = await page.locator('[data-stage]').evaluateAll((els) => els.map((e) => e.getAttribute('data-stage')));
 if (names.join(',') !== 'brief,plan,review,exec,verify,merge') throw new Error(`流程图上的步骤不对：${names}`);

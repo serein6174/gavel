@@ -13,40 +13,40 @@ try {
   await click('待办');
   await page.fill('textarea[aria-label="待办内容"]', '把问候语改成你好');
   await page.fill('input[aria-label="仓库"]', repo);
-  await click('记下');
-  await page.waitForSelector('text=还没跑（1）');
+  await click('添加');
+  await page.waitForSelector('text=未开始（1）');
   await page.screenshot({ path: join(out, 'd1-added.png') });
 
   // 再记两条，换成带参数的流程，展开选项改测试命令，然后一次在后台跑两条
   for (const text of ['第二条', '第三条']) {
     await page.fill('textarea[aria-label="待办内容"]', text);
-    await click('记下');
+    await click('添加');
     await page.waitForSelector(`[data-todo] >> text=${text}`);
   }
-  await page.waitForSelector('text=还没跑（3）');
+  await page.waitForSelector('text=未开始（3）');
   const second = page.locator('[data-todo]', { hasText: '第二条' });
-  await second.locator('select[aria-label="用哪个流程"]').selectOption({ label: '写到测试通过' });
+  await second.locator('select[aria-label="选择流程"]').selectOption({ label: '写到测试通过' });
   await second.locator('button', { hasText: '选项' }).click();
   await second.locator('input[aria-label="测试命令"]').fill('true');
   await second.locator('input[aria-label="花费上限"]').fill('2');
   await page.screenshot({ path: join(out, 'd0-options.png') });
   await second.locator('input[aria-label="选中这条"]').check();
   await page.locator('[data-todo]', { hasText: '第三条' }).locator('input[aria-label="选中这条"]').check();
-  await click('在后台跑选中的 2 条');
+  await click('后台运行选中的 2 条');
   // 没有跳走，仍在待办页；两条都跑了起来
-  await page.waitForSelector('text=已经开始 2 条');
-  await page.waitForSelector('text=还没跑（1）');
+  await page.waitForSelector('text=已开始 2 条');
+  await page.waitForSelector('text=未开始（1）');
   // 第二条用的是「写到测试通过」：主笔自动通过，跑命令前停下来问，命令是改过的那条
-  await page.waitForSelector('text=等你拍板（2）');
-  await page.locator('[data-todo]', { hasText: '第二条' }).locator('button', { hasText: '去拍板' }).click();
-  await page.waitForSelector('h2:has-text("允许「跑测试」执行这条命令吗？")');
+  await page.waitForSelector('text=待确认（2）');
+  await page.locator('[data-todo]', { hasText: '第二条' }).locator('button', { hasText: '去确认' }).click();
+  await page.waitForSelector('h2:has-text("允许「运行测试」执行这条命令吗？")');
   await page.waitForSelector('text=/ $2.00');
   await click('待办');
 
   // 同一个仓库已经有两个在进行：第三条不让跑，并说明原因
-  await click('跑这条');
-  await page.waitForSelector('text=这个仓库已经有 2 个运行在进行');
-  await page.waitForSelector('text=还没跑（1）');
+  await click('开始运行');
+  await page.waitForSelector('text=该仓库已有 2 个运行在进行');
+  await page.waitForSelector('text=未开始（1）');
   await page.screenshot({ path: join(out, 'd2-limit.png') });
   console.log('todos OK');
 } finally {

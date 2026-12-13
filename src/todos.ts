@@ -42,8 +42,8 @@ function change<T>(fn: (todos: Todo[]) => T): Promise<T> {
 }
 
 export function addTodo(t: { text: string; repo: string; templateId?: string; source?: Todo['source'] }): Promise<Todo> {
-  if (!t.text.trim()) throw new Error('待办的内容是空的');
-  if (!t.repo.trim()) throw new Error('待办要指明在哪个仓库里做');
+  if (!t.text.trim()) throw new Error('待办内容不能为空');
+  if (!t.repo.trim()) throw new Error('请指定待办的目标仓库');
   return change((todos) => {
     const todo: Todo = { id: `t${Date.now().toString(36)}${randomBytes(2).toString('hex')}`, text: t.text.trim(), repo: t.repo, templateId: t.templateId, source: t.source, createdAt: new Date().toISOString() };
     todos.push(todo);
@@ -55,7 +55,7 @@ export function updateTodo(id: string, patch: Partial<Pick<Todo, 'text' | 'templ
   return change((todos) => {
     const todo = todos.find((x) => x.id === id);
     if (!todo) throw new Error(`没有编号为 ${id} 的待办`);
-    if (patch.text !== undefined && !patch.text.trim()) throw new Error('待办的内容是空的');
+    if (patch.text !== undefined && !patch.text.trim()) throw new Error('待办内容不能为空');
     Object.assign(todo, patch);
     return todo;
   });

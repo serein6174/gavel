@@ -15,7 +15,7 @@ test('检查文本：通过时给出流程结构，不通过时给出带行号�
   assert.equal(ok.name, '写到测试通过');
   const loop = ok.outline[0];
   assert.ok(loop.type === 'loop' && loop.max === 3 && loop.backTo === 'exec');
-  assert.deepEqual(loop.children.map((c) => c.type === 'stage' && [c.name, c.kind, c.gate, c.models]), [['主笔', 'execute', 'auto', 1], ['跑测试', 'run', 'auto', 0], ['复核', 'verify', 'always', 1]]);
+  assert.deepEqual(loop.children.map((c) => c.type === 'stage' && [c.name, c.kind, c.gate, c.models]), [['主笔', 'execute', 'auto', 1], ['运行测试', 'run', 'auto', 0], ['复核', 'verify', 'always', 1]]);
   assert.equal(loop.children[1].type === 'stage' && loop.children[1].note, '${params.test_command}');
   assert.deepEqual(ok.outline[1].type === 'stage' && [ok.outline[1].kind, ok.outline[1].human], ['deliver', true]);
 
@@ -31,7 +31,7 @@ test('复制自带模板、改了存下来、再删掉', async () => {
   assert.ok(isBuiltin('quick'));
   await copyTemplate('quick', 'mine');
   assert.ok(!isBuiltin('mine'));
-  await assert.rejects(copyTemplate('quick', 'mine'), /已经有一份叫 mine 的模板/);
+  await assert.rejects(copyTemplate('quick', 'mine'), /已存在名为 mine 的模板/);
   await assert.rejects(copyTemplate('quick', 'Bad Name'), /模板编号只能用小写字母/);
 
   const text = (await readTemplateText('mine')).replace('name: 小改动', 'name: 我的小改动');
@@ -42,7 +42,7 @@ test('复制自带模板、改了存下来、再删掉', async () => {
 
   await deleteTemplate('mine');
   assert.equal(templateDir('mine'), null);
-  await assert.rejects(deleteTemplate('quick'), /自带的模板不能删/);
+  await assert.rejects(deleteTemplate('quick'), /内置模板不可删除/);
   await assert.rejects(deleteTemplate('../x'), /模板编号只能用/);
 });
 

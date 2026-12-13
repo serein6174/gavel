@@ -125,12 +125,12 @@ async function commandRunner(ctx: Ctx, stage: StageSpec, cwd: string): Promise<P
     if (sandboxed) return report(await runSandboxed(cwd, command, ms));
     if (!ctx.run.allowModelCommands) {
       const ans = await ask(ctx, stage, {
-        title: `「${stage.name}」的模型想执行一条命令，允许吗？`,
-        summary: `${command}\n\n在这里执行：${cwd}\n这台机器上没有可用的沙箱，命令会直接在你的系统里运行，所以先问你。`,
+        title: `「${stage.name}」的模型请求执行一条命令`,
+        summary: `${command}\n\n执行位置：${cwd}\n本机没有可用的沙箱，命令将直接在系统中运行，因此需要你确认。`,
         artifacts: [],
         actions: [
-          { key: 'y', label: '允许这一次' },
-          { key: 'a', label: '这次运行里都允许' },
+          { key: 'y', label: '允许本次' },
+          { key: 'a', label: '本次运行内全部允许' },
           { key: 'n', label: '不允许', danger: true },
         ],
       }, false);
@@ -198,7 +198,7 @@ export async function inputVars(ctx: Ctx, stage: StageSpec): Promise<Record<stri
 // 跑完、等拍板的那次尝试
 export function pending(ctx: Ctx, stage: StageSpec): Attempt {
   const a = currentAttempt(ctx.run, ctx.t, stage.id);
-  if (!a) throw new Error(`积木 ${stage.id} 没有等待拍板的产出`);
+  if (!a) throw new Error(`积木 ${stage.id} 没有待确认的产出`);
   return a;
 }
 
@@ -235,11 +235,11 @@ export async function editCopy(ctx: Ctx, stage: StageSpec, file: string): Promis
 export async function takeEdit(ctx: Ctx, draft: string): Promise<string | null> {
   const text = await read(draft);
   if (text.trim()) return text;
-  ctx.desk.notice(ctx.run, 'warn', '编辑后的内容为空，已保留原来的版本');
+  ctx.desk.notice(ctx.run, 'warn', '编辑后的内容为空，已保留原版本');
   return null;
 }
 
-const backAction = (): Action => ({ key: 'b', label: '回退到前面某一步', input: 'back' });
+const backAction = (): Action => ({ key: 'b', label: '回退到之前的步骤', input: 'back' });
 
 // 出一张决策卡。withBack：带上「回退」动作（前面没有积木时自动省略）
 export async function ask(ctx: Ctx, stage: StageSpec, card: Omit<DecisionCard, 'stage' | 'backTo' | 'stageNames'>, withBack = true): Promise<Answer> {

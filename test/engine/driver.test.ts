@@ -52,9 +52,9 @@ test('三规划者、跳过创意：不改引擎代码，只换模板', async ()
   await drive(run, desk);
   assert.ok(desk.exhausted && run.done);
 
-  assert.deepEqual(desk.cards[0].actions, ['都送去评审', '否掉 A', '否掉 B', '否掉 C', '附意见，三份都重出']);
+  assert.deepEqual(desk.cards[0].actions, ['全部交给评审', '淘汰 A', '淘汰 B', '淘汰 C', '附意见，三份全部重新生成']);
   assert.equal(desk.cards[0].artifacts.length, 3);
-  assert.deepEqual(desk.cards[1].actions.slice(0, 3), ['都送去评审', '否掉 A，只留 C', '否掉 C，只留 A']);
+  assert.deepEqual(desk.cards[1].actions.slice(0, 3), ['全部交给评审', '淘汰 A，保留 C', '淘汰 C，保留 A']);
 
   const calls = readCalls(script);
   const plans = calls.slice(0, 3);
@@ -63,11 +63,11 @@ test('三规划者、跳过创意：不改引擎代码，只换模板', async ()
 
   const judge = calls[3];
   assert.match(judge.system, /^你是方案评审。两份方案/);
-  assert.equal((judge.prompt.match(/^## 方案[甲乙丙]$/gm) ?? []).length, 2, '否掉 B 之后只比较两份');
+  assert.equal((judge.prompt.match(/^## 方案[甲乙丙]$/gm) ?? []).length, 2, '淘汰 B 之后只比较两份');
   assert.ok(!/claude|codex|方案 [ABC]/.test(judge.prompt), '评审不该看到模型名和候选的原名');
 });
 
-test('三规划者：三份都送去评审时，评分表多一列', async () => {
+test('三规划者：三份全部交给评审时，评分表多一列', async () => {
   const repo = makeRepo();
   const script = useFakeWith(three);
   const run = await createRun(repo, '加一个问候函数', 'three-planners');
@@ -79,7 +79,7 @@ test('三规划者：三份都送去评审时，评分表多一列', async () =>
   const report = readFileSync(outputFile(run, finalAttempt(run, 'review')!, 'report'), 'utf8');
   assert.match(report, /\| 维度 \| 甲 \| 乙 \| 丙 \| 说明 \|/);
   assert.match(report, /\| 需求覆盖 \| 8 \| 7 \| 6 \| 甲更完整 \|/);
-  assert.ok(desk.cards[1].actions.includes('推翻评审：直接用方案 C 原文'));
+  assert.ok(desk.cards[1].actions.includes('不采纳评审结果，直接采用方案 C 原文'));
   assert.equal(readFileSync(outputFile(run, finalAttempt(run, 'review')!, 'main'), 'utf8'), '# 一份方案\n- S1');
 });
 
@@ -131,7 +131,7 @@ test('把简报编辑成空文件：不算数，保留原来的版本', async ()
   ] });
   // 答案用完后规划的卡片会让脚本拍板台报错，正好停在那里
   await assert.rejects(drive(run, desk), /答案脚本用完了/);
-  assert.deepEqual(desk.notices.filter((n) => n.level === 'warn').map((n) => n.text), ['编辑后的内容为空，已保留原来的版本']);
+  assert.deepEqual(desk.notices.filter((n) => n.level === 'warn').map((n) => n.text), ['编辑后的内容为空，已保留原版本']);
   assert.equal(readFileSync(outputFile(run, finalAttempt(run, 'brief')!, 'main'), 'utf8'), '# 改过\n');
   assert.deepEqual(run.nodes.brief.attempts.map((a) => a.by), ['ideator', 'human']);
 });
@@ -174,7 +174,7 @@ test('新建运行失败时不留下任何东西', async () => {
   const repo = makeRepo();
   const before = existsSync(join(process.env.GAVEL_HOME!, 'runs')) ? execFileSync('ls', [join(process.env.GAVEL_HOME!, 'runs')]).toString() : '';
   await assert.rejects(createRun(repo, '需求', 'no-such'), /没有名为 no-such 的模板/);
-  await assert.rejects(createRun(repo, '  ', 'quick'), /需求为空/);
+  await assert.rejects(createRun(repo, '  ', 'quick'), /需求不能为空/);
   await assert.rejects(createRun('/tmp', '需求', 'quick'), /不是 git 仓库/);
   await assert.rejects(createRun(repo, '需求', 'quick', { reviewer: 'gpt' }), /未知的模型 gpt/);
   const after = existsSync(join(process.env.GAVEL_HOME!, 'runs')) ? execFileSync('ls', [join(process.env.GAVEL_HOME!, 'runs')]).toString() : '';
@@ -218,7 +218,7 @@ test('空的修改意见、空的打回：不算数，不会让主笔从头重�
   await drive(run, desk);
   assert.ok(desk.exhausted && run.done);
   assert.equal(readCalls(script).length, 2, '主笔和复核各只跑一次');
-  assert.deepEqual(desk.notices.filter((n) => n.level === 'warn').map((n) => n.text), ['没有写修改意见，没有重跑', '没有选要修复的问题，也没有补充意见，没有打回']);
+  assert.deepEqual(desk.notices.filter((n) => n.level === 'warn').map((n) => n.text), ['未填写修改意见，未重新运行', '未选择要修复的问题，也未填写补充意见，未退回']);
   assert.equal(run.loops.fix.iter, 1);
 });
 

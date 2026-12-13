@@ -141,8 +141,8 @@ async function cmdTodo(sub: string | undefined, args: string[]) {
 
 async function cmdTemplates() {
   for (const t of await listTemplates(codePack)) {
-    const from = t.builtin ? '内置' : '自己的';
-    console.log(t.error ? `${t.id}  ${c.red('有问题')}  ${from}\n${c.dim(t.error)}` : `${t.id}  ${t.name}  ${c.dim(`${from}　${t.description ?? ''}`)}`);
+    const from = t.builtin ? '内置' : '自定义';
+    console.log(t.error ? `${t.id}  ${c.red('有错误')}  ${from}\n${c.dim(t.error)}` : `${t.id}  ${t.name}  ${c.dim(`${from}　${t.description ?? ''}`)}`);
   }
 }
 

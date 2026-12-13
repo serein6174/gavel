@@ -26,7 +26,7 @@ test('gavel run --template quick 走完，list 显示完成', () => {
   const r = gavel(['run', '--template', 'quick', repo, '把问候语改成你好'], 'y\ny\nn\n');
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /模板 quick/);
-  assert.match(r.out, /拍板：主笔产出[\s\S]*拍板：复核结论[\s\S]*合并到仓库当前分支 main？/);
+  assert.match(r.out, /待确认：主笔产出[\s\S]*待确认：复核结论[\s\S]*合并到仓库当前分支 main？/);
   assert.equal(readCalls(script).length, 2);
   const list = gavel(['list']);
   assert.match(list.out, /完成 {2}gavel-test-repo-\S+ {2}把问候语改成你好/);
@@ -92,7 +92,7 @@ test('旧版运行：list 里正常显示，resume 能接着跑', () => {
   useFakeWith(passOnly);
   const r = gavel(['resume', id], 'y\ny\ny\ny\ny\nn\n');
   assert.equal(r.code, 0, r.out);
-  assert.match(r.out, /当前阶段：创意[\s\S]*拍板：方向简报[\s\S]*拍板：两份方案/);
+  assert.match(r.out, /当前阶段：创意[\s\S]*待确认：方向简报[\s\S]*待确认：两份方案/);
 });
 
 test('某次运行的模板副本坏了：list 里单独标出来，其他运行照常显示', () => {
@@ -116,7 +116,7 @@ test('--param 和 --budget：传给流程；终端里会显示叫你的原因', 
   const r = gavel(['run', '--template', 'checked', '--param', 'check_command=exit 7', '--budget', '3', repo, '需求'], 'o\no\ny\n0\nn\n');
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /允许「检查」执行这条命令吗？[\s\S]*exit 7/);
-  assert.match(r.out, /叫你的原因：已经循环 2 轮，到了上限 2 轮。检查没有通过（退出码 7）/);
+  assert.match(r.out, /需要确认的原因：已循环 2 轮，达到上限 2 轮。检查未通过（退出码 7）/);
   assert.match(r.out, /原因（留给以后的统计）/);
   assert.match(gavel(['run', '--budget', 'abc', repo, '需求']).out, /--budget 后面写一个大于 0 的数字/);
   assert.match(gavel(['run', '--template', 'checked', '--param', 'nope=1', repo, '需求']).out, /模板里没有参数 nope/);
@@ -128,11 +128,11 @@ test('在一个还不是仓库的文件夹里跑：先说缺什么；加上 --in
   useFakeWith(passOnly);
   const no = gavel(['run', '--template', 'quick', dir, '需求'], '');
   assert.equal(no.code, 1);
-  assert.match(no.out, /还不是 git 仓库[\s\S]*加上 --init/);
+  assert.match(no.out, /不是 git 仓库[\s\S]*加上 --init/);
   assert.ok(!existsSync(join(dir, '.git')), '没说 --init 就不该动这个文件夹');
 
   const yes = gavel(['run', '--init', '--template', 'quick', dir, '需求'], 'y\ny\nn\n');
   assert.equal(yes.code, 0, yes.out);
   assert.ok(existsSync(join(dir, '.git')));
-  assert.match(yes.out, /拍板：主笔产出/);
+  assert.match(yes.out, /待确认：主笔产出/);
 });

@@ -30,8 +30,8 @@ export interface StageView {
 export const runTemplate = (run: RunV2): Promise<Template> => loadTemplate(templateDirOf(run.id), codePack);
 
 function desc(s: StageSpec): string {
-  if (s.kind === 'chat') return '我 + 1 个模型';
-  if (s.kind === 'deliver') return '你来决定';
+  if (s.kind === 'chat') return '你 + 1 个模型';
+  if (s.kind === 'deliver') return '由你确认';
   if (s.kind === 'run') return '执行命令';
   return `${s.roles?.length ?? 1} 个模型`;
 }

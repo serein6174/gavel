@@ -97,7 +97,7 @@ test('重做：指纹变化；跑完未拍板的尝试能被找回', async () =>
   const f = join(attemptDir(run.id, 'plan', a.n), 'out.md');
   writeFileSync(f, 'x');
   await finishAttempt(run, 'plan', a.n, { out: f });
-  assert.equal(currentAttempt(run, t, 'plan')!.n, a.n, '跑完还没拍板：续跑时应该直接出卡，不重跑');
+  assert.equal(currentAttempt(run, t, 'plan')!.n, a.n, '跑完还没待确认：续跑时应该直接出卡，不重跑');
   redo(run, t, 'plan', { feedback: '更细' });
   assert.equal(currentAttempt(run, t, 'plan'), undefined, '重做后旧的尝试不能再用');
 });

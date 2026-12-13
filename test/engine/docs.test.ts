@@ -47,14 +47,14 @@ test('改文档：在普通文件夹里写，复核看得到成稿，最后放�
   const desk = new ScriptedDesk({ answers: [
     Y('主笔产出'),
     { title: '复核结论', answer: { key: 'f', issues: ['补上结论'], text: '' } },
-    Y('主笔产出'), Y('复核结论'), Y('把写好的内容放回文件夹'),
+    Y('主笔产出'), Y('复核结论'), Y('将成稿放回文件夹'),
   ] });
   await drive(run, desk);
   assert.ok(desk.exhausted && run.done);
 
   // 拍板时成稿本身排在最前面
   assert.deepEqual(desk.cards[0].artifacts, [{ kind: 'markdown', label: '方案.md' }, { kind: 'diff', label: '完整改动' }, { kind: 'markdown', label: '执行日志' }]);
-  assert.deepEqual(desk.cards[4].actions, ['放回文件夹', '先不放回，我自己处理']);
+  assert.deepEqual(desk.cards[4].actions, ['放回文件夹', '暂不放回，自行处理']);
 
   const calls = readCalls(script);
   assert.equal(calls[0].cwd, run.workspace.path);
@@ -78,14 +78,14 @@ test('放回时发现文件夹里的同名文件被改过：不覆盖，说明�
   const run = await createRun(folder, '重写方案', 'doc-quick');
   // 运行期间用户自己改了文件夹里的稿子
   writeFileSync(join(folder, '方案.md'), '我手改过的旧稿\n');
-  const desk = new ScriptedDesk({ answers: [Y('主笔产出'), Y('复核结论'), Y('把写好的内容放回文件夹')] });
+  const desk = new ScriptedDesk({ answers: [Y('主笔产出'), Y('复核结论'), Y('将成稿放回文件夹')] });
   await drive(run, desk);
   assert.equal(run.done, false);
   assert.equal(readFileSync(join(folder, '方案.md'), 'utf8'), '我手改过的旧稿\n');
-  assert.ok(desk.notices.some((n) => n.level === 'error' && n.text.includes('没有覆盖：方案.md')));
+  assert.ok(desk.notices.some((n) => n.level === 'error' && n.text.includes('未覆盖：方案.md')));
 
   writeFileSync(join(folder, '方案.md'), '旧稿\n');
-  const desk2 = new ScriptedDesk({ answers: [Y('把写好的内容放回文件夹')] });
+  const desk2 = new ScriptedDesk({ answers: [Y('将成稿放回文件夹')] });
   await drive(await loadRun(run.id), desk2);
   assert.equal(readFileSync(join(folder, '方案.md'), 'utf8'), '# 年度方案\n\n去年收入 120 万。\n');
 });
@@ -97,9 +97,9 @@ test('写文档：定方向 → 两份大纲 → 评审 → 主笔 → 复核，
   const desk = new ScriptedDesk({ chat: [null], answers: [Y('写作简报'), Y('两份大纲'), Y('定稿大纲'), Y('主笔产出'), Y('复核结论'), { title: '放回文件夹', answer: { key: 'n' } }] });
   await drive(run, desk);
   assert.ok(desk.exhausted && run.done);
-  assert.deepEqual(desk.cards.map((c) => c.title), ['拍板：写作简报', '拍板：两份大纲', '拍板：定稿大纲', '拍板：主笔产出', '拍板：复核结论', `把写好的内容放回文件夹 ${folder.split('/').at(-1)}？`]);
+  assert.deepEqual(desk.cards.map((c) => c.title), ['待确认：写作简报', '待确认：两份大纲', '待确认：定稿大纲', '待确认：主笔产出', '待确认：复核结论', `将成稿放回文件夹 ${folder.split('/').at(-1)}？`]);
   assert.deepEqual(desk.cards[1].artifacts.map((a) => a.label), ['大纲 A', '大纲 B']);
-  assert.ok(desk.cards[2].actions.includes('推翻评审：直接用大纲 A 原文'));
+  assert.ok(desk.cards[2].actions.includes('不采纳评审结果，直接采用大纲 A 原文'));
 
   const calls = readCalls(script);
   assert.equal(calls[0].cwd, folder, '只读的步骤直接看文件夹');
@@ -138,13 +138,13 @@ test('主笔写出的文稿你可以直接改：改完是新的一版，复核�
   const desk = new ScriptedDesk({ answers: [
     { title: '主笔产出', answer: { key: 'e0' }, write: '# 年度方案\n\n我自己改的一句。\n' },
     { title: '主笔产出', answer: { key: 'e0' }, write: '   ' },
-    Y('主笔产出'), Y('复核结论'), Y('把写好的内容放回文件夹'),
+    Y('主笔产出'), Y('复核结论'), Y('将成稿放回文件夹'),
   ] });
   await drive(run, desk);
   assert.ok(desk.exhausted && run.done);
-  assert.ok(desk.cards[0].actions.includes('我来改一下'));
+  assert.ok(desk.cards[0].actions.includes('编辑文稿'));
   assert.deepEqual(run.nodes.write.attempts.map((a) => a.by), ['author', 'human']);
-  assert.ok(desk.notices.some((n) => n.text === '编辑后的内容为空，已保留原来的版本'));
+  assert.ok(desk.notices.some((n) => n.text === '编辑后的内容为空，已保留原版本'));
   // 复核拿到的成稿、最后放回文件夹的，都是你改过的那一版
   assert.match(readCalls(script)[1].prompt, /## 方案\.md\n# 年度方案\n\n我自己改的一句。/);
   assert.equal(readFileSync(join(folder, '方案.md'), 'utf8'), '# 年度方案\n\n我自己改的一句。\n');

@@ -22,7 +22,7 @@ export interface FlowPick {
   onPick: (role: string, model: string) => void;
 }
 
-const GATE: Record<string, string> = { always: '', 'on-issue': '有问题才叫你', auto: '自动' };
+const GATE: Record<string, string> = { always: '', 'on-issue': '有问题时确认', auto: '自动' };
 
 function StageBox({ n, live, pick }: { n: Stage; live?: FlowLive; pick?: FlowPick }) {
   const view = live?.stages.find((s) => s.id === n.id);
@@ -39,8 +39,8 @@ function StageBox({ n, live, pick }: { n: Stage; live?: FlowLive; pick?: FlowPic
   const who = n.kind === 'run' ? '' : n.kind === 'deliver' ? '你'
     : n.kind === 'chat' ? `你 + ${names[0] ?? ''}`
     : names.join(n.kind === 'parallel' ? ' ∥ ' : '、');
-  const gate = status === 'stale' ? '要重跑' : waiting ? (live?.status === 'chat' ? '等你回复' : '等你') : GATE[n.gate];
-  const sub = [who, n.kind === 'execute' && !live ? '能改文件' : '', gate].filter(Boolean).join(' · ');
+  const gate = status === 'stale' ? '需重新运行' : waiting ? (live?.status === 'chat' ? '待回复' : '待确认') : GATE[n.gate];
+  const sub = [who, n.kind === 'execute' && !live ? '可修改文件' : '', gate].filter(Boolean).join(' · ');
 
   // 选模型的时候：框大一些，每个角色一行，下拉框和框一样宽
   if (pick) {
@@ -48,7 +48,7 @@ function StageBox({ n, live, pick }: { n: Stage; live?: FlowLive; pick?: FlowPic
       <div data-stage={n.id} className={`shrink-0 rounded-[10px] border border-accent-dim bg-bg px-3 pb-2.5 pt-2 ${n.roleIds.length ? 'w-[146px]' : 'min-w-[92px]'}`}>
         <div className="text-[14px] font-medium">{n.name}</div>
         {n.kind === 'run' && n.note && <div className="truncate font-mono text-[11px] text-mute" title={n.note}>{n.note}</div>}
-        {n.kind === 'deliver' && <div className="text-xs text-mute">你来决定</div>}
+        {n.kind === 'deliver' && <div className="text-xs text-mute">由你确认</div>}
         {n.roleIds.map((r, i) => (
           <label key={r} className="mt-1.5 block">
             {n.roleIds.length > 1 && <span className="mb-0.5 block text-[11px] text-mute">{n.roles[i]}</span>}
@@ -61,13 +61,13 @@ function StageBox({ n, live, pick }: { n: Stage; live?: FlowLive; pick?: FlowPic
             </span>
           </label>
         ))}
-        {(GATE[n.gate] || n.kind === 'chat') && <div className="mt-1.5 text-[11.5px] text-mute">{[n.kind === 'chat' ? '和你对话' : '', GATE[n.gate]].filter(Boolean).join(' · ')}</div>}
+        {(GATE[n.gate] || n.kind === 'chat') && <div className="mt-1.5 text-[11.5px] text-mute">{[n.kind === 'chat' ? '与你对话' : '', GATE[n.gate]].filter(Boolean).join(' · ')}</div>}
       </div>
     );
   }
 
   return (
-    <div data-stage={n.id} title={clickable ? '查看这一步的产出' : undefined} onClick={() => clickable && live!.onView!(n.id)}
+    <div data-stage={n.id} title={clickable ? '查看该步骤的产出' : undefined} onClick={() => clickable && live!.onView!(n.id)}
       className={`min-w-[88px] shrink-0 rounded-lg border bg-bg px-2.5 py-1.5 transition
         ${isCurrent ? 'border-ink shadow-[0_0_0_1px_var(--color-ink)]' : status === 'stale' ? 'border-dashed border-warn' : todo ? 'border-line' : 'border-accent-dim'}
         ${clickable ? 'cursor-pointer hover:bg-panel2' : ''} ${live?.viewing === n.id ? 'bg-panel2' : ''}`}>
@@ -101,7 +101,7 @@ export function Flow({ outline, live, pick, tone = 'bg', className = '' }: { out
           <div data-loop={n.id} className="relative flex shrink-0 items-center rounded-[11px] border border-dashed border-accent-dim px-2 pb-3.5 pt-2">
             {render(n.children)}
             <span className={`absolute -bottom-2 left-2.5 whitespace-nowrap px-1.5 text-[11px] text-mute ${tone === 'soft' ? 'bg-panel2' : 'bg-bg'}`}>
-              不通过回到{names.get(n.backTo) ?? n.backTo} · 最多 {n.max} 轮{live?.stages.length ? '' : ''}
+              未通过则退回{names.get(n.backTo) ?? n.backTo} · 最多 {n.max} 轮{live?.stages.length ? '' : ''}
             </span>
           </div>
         )}

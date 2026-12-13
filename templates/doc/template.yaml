@@ -1,7 +1,7 @@
 gavel: 1
 domain: docs
 name: 写文档
-description: 写一份文档或方案：先聊清楚给谁看、讲什么 → 两个模型各出大纲 → 匿名评审合并 → 主笔写全文 → 换一个模型复核 → 放回文件夹。
+description: 写一份文档或方案：先明确读者和内容 → 两个模型各出大纲 → 匿名评审合并 → 主笔写全文 → 换一个模型复核 → 放回文件夹。
 
 params:
   request: { type: text, label: 需求 }

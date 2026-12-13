@@ -65,22 +65,22 @@ export function NewRun({ onCreated, onManage }: { onCreated: (id: string) => voi
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto max-w-[780px] px-7 pb-10">
-        <h1 className="mb-5 mt-[9vh] text-center text-[22px] font-semibold">要做点什么？</h1>
+        <h1 className="mb-5 mt-[9vh] text-center text-[22px] font-semibold">描述你的需求</h1>
 
         <div className="rounded-2xl border border-accent-dim px-4 pb-2.5 pt-3.5 shadow-[0_2px_12px_rgba(0,0,0,.04)]">
           <textarea aria-label="需求" className="block h-[76px] w-full resize-none bg-transparent text-[15px] outline-none placeholder:text-faint"
-            placeholder="说清楚要做的事。粗一点也行，带「创意」这类对话步骤的流程会先和你聊清楚。" value={request} onChange={(e) => setRequest(e.target.value)} />
+            placeholder="描述要完成的任务。可以先写个大概，含对话步骤的流程会先与你确认细节。" value={request} onChange={(e) => setRequest(e.target.value)} />
           <div className="mt-1 flex items-center gap-2">
             <input aria-label={folder ? '文件夹' : '仓库'} className={`min-w-0 flex-1 font-mono text-xs ${small}`} value={repo} onChange={(e) => setRepo(e.target.value)}
-              placeholder={folder ? '在哪个文件夹里写（参考材料放里面，写好的也放回这里；不存在会新建）' : navigator.platform.startsWith('Win') ? 'C:\\Users\\you\\project' : '/Users/you/workspace/project'} />
-            <button title="选一个已有的文件夹，或者在选择框里新建一个" className={`shrink-0 hover:bg-panel2 ${small}`} onClick={async () => { const p = await api.pickRepo(); if (p) setRepo(p); }}>选择或新建…</button>
+              placeholder={folder ? '写作所用的文件夹（参考材料放在其中，成稿也保存到这里；不存在时自动新建）' : navigator.platform.startsWith('Win') ? 'C:\\Users\\you\\project' : '/Users/you/workspace/project'} />
+            <button title="选择已有文件夹，或在对话框中新建" className={`shrink-0 hover:bg-panel2 ${small}`} onClick={async () => { const p = await api.pickRepo(); if (p) setRepo(p); }}>选择或新建…</button>
             <button aria-label="开始" title="开始" className="grid h-[30px] shrink-0 place-items-center rounded-full bg-accent px-3.5 text-[13px] text-bg disabled:opacity-30" disabled={!ready} onClick={start}>开始</button>
           </div>
         </div>
         {error && <p className="mt-2 text-[13px] text-bad">{error}</p>}
 
         <div className="mb-2 mt-7 flex items-center gap-2.5">
-          <b className="font-semibold">流程</b><span className="text-xs text-mute">决定有几步、谁来做、哪里叫你</span>
+          <b className="font-semibold">流程</b><span className="text-xs text-mute">决定步骤、执行模型和确认节点</span>
           <span className="flex-1" />
           {onManage && <button className="text-[13px] text-mute hover:text-ink" onClick={onManage}>管理流程</button>}
         </div>
@@ -89,7 +89,7 @@ export function NewRun({ onCreated, onManage }: { onCreated: (id: string) => voi
             <button key={t.id} data-template={t.id} disabled={!!t.error} onClick={() => setTemplateId(t.id)}
               className={`rounded-[10px] border px-3 py-2 text-left hover:bg-panel2 disabled:opacity-50 ${t.id === templateId ? 'border-ink' : 'border-line'}`}>
               <b className="block font-medium">{t.name}</b>
-              <span className="line-clamp-1 text-xs text-mute">{t.error ? '有问题，不能用' : t.builtin ? (t.description ?? '') : '自己的'}</span>
+              <span className="line-clamp-1 text-xs text-mute">{t.error ? '有错误，无法使用' : t.builtin ? (t.description ?? '') : '自定义'}</span>
             </button>
           ))}
         </div>
@@ -102,7 +102,7 @@ export function NewRun({ onCreated, onManage }: { onCreated: (id: string) => voi
             <div className="relative left-1/2 mt-2.5 w-[min(1060px,calc(100vw-300px))] -translate-x-1/2 rounded-xl bg-panel2 px-5 pb-3 pt-5">
               <Flow outline={template.outline ?? []} tone="soft" pick={{ roles, models, onPick: (r, m) => setPicked({ ...picked, [templateId]: { ...picked[templateId], [r]: m } }) }} />
             </div>
-            <p className="mt-1.5 text-xs text-mute">每一步用哪个模型，直接在图上选。</p>
+            <p className="mt-1.5 text-xs text-mute">在图上为每一步选择模型。</p>
             {check.errors.map((x) => <p key={x} className="mt-2 text-xs text-bad">{x}</p>)}
             {check.warnings.map((x) => <p key={x} className="mt-2 text-xs text-warn">{x}</p>)}
 
@@ -118,7 +118,7 @@ export function NewRun({ onCreated, onManage }: { onCreated: (id: string) => voi
                 花费上限（美元，留空不限）
                 <input aria-label="花费上限" inputMode="decimal" placeholder="不限" className={`mt-1 w-full text-ink ${small} py-1.5`} value={budgetText ?? (template.budgetUsd ? String(template.budgetUsd) : '')}
                   onChange={(e) => setBudget({ ...budget, [templateId]: e.target.value })} />
-                {budgetBad && <span className="mt-1 block text-bad">只写数字，比如 5</span>}
+                {budgetBad && <span className="mt-1 block text-bad">请输入数字，例如 5</span>}
               </label>
             </div>
           </>

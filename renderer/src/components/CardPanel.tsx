@@ -117,12 +117,12 @@ export function CardPanel({ run, card, full = false, compact = false, onFull, on
       <div className={`flex items-center gap-3 border-b border-line px-4 py-2 ${full ? '' : 'bg-panel2'}`}>
         <h2 className="font-semibold">{editing ? `编辑：${editing.action.label.replace(/^(直接)?编辑/, '')}` : card.title}</h2>
         <span className="flex-1" />
-        {full && onFull && <button className="rounded-md px-2 py-0.5 text-xs text-mute hover:bg-panel2 hover:text-ink" onClick={() => onFull(false)}>收回侧栏</button>}
-        {compact && onOpen && <button className="flex items-center gap-1.5 rounded-md px-2 py-0.5 text-xs text-mute hover:bg-bg hover:text-ink" onClick={onOpen}><PaneIcon />在侧栏里看</button>}
+        {full && onFull && <button className="rounded-md px-2 py-0.5 text-xs text-mute hover:bg-panel2 hover:text-ink" onClick={() => onFull(false)}>还原</button>}
+        {compact && onOpen && <button className="flex items-center gap-1.5 rounded-md px-2 py-0.5 text-xs text-mute hover:bg-bg hover:text-ink" onClick={onOpen}><PaneIcon />在侧栏查看</button>}
       </div>
       {card.why && !editing && (
         <div className="shrink-0 border-b border-line px-4 py-2 text-[13px] text-warn">
-          <span className="font-medium">叫你的原因：</span>{card.why}
+          <span className="font-medium">需要确认的原因：</span>{card.why}
         </div>
       )}
       {showSummary && !editing && <pre className="max-h-32 shrink-0 overflow-auto whitespace-pre-wrap border-b border-line px-4 py-2 font-mono text-xs text-mute">{card.summary}</pre>}
@@ -149,7 +149,7 @@ export function CardPanel({ run, card, full = false, compact = false, onFull, on
           )}
           {!!pending.action.reasons?.length && (
             <div className="mb-2 flex flex-wrap items-center gap-2">
-              <span className="text-xs text-mute">原因（可不选）</span>
+              <span className="text-xs text-mute">原因（可选）</span>
               {pending.action.reasons.map((r) => (
                 <button key={r} className={`rounded-full border px-2.5 py-0.5 text-xs ${pending.reason === r ? 'border-accent bg-accent-dim/30 text-accent' : 'border-line text-mute hover:text-ink'}`}
                   onClick={() => setPending({ ...pending, reason: pending.reason === r ? undefined : r })}>
@@ -162,7 +162,7 @@ export function CardPanel({ run, card, full = false, compact = false, onFull, on
             <div className="flex flex-wrap gap-2">
               {(card.backTo ?? []).map((st) => (
                 <button key={st} className={`${btn} border border-line hover:border-accent-dim`} disabled={busy} onClick={() => submit({ key: pending.action.key, stage: st })}>
-                  回到 {card.stageNames?.[st] ?? st}，从这一步重跑
+                  回到 {card.stageNames?.[st] ?? st}，从该步骤重新运行
                 </button>
               ))}
             </div>

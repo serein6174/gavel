@@ -92,13 +92,13 @@ export function RunPage({ run }: { run: RunView }) {
             ))}
 
             {run.status === 'done' && <Note text={run.workspaceKind === 'folder'
-              ? (run.merged ? '已完成，成稿已经放回文件夹。' : '已完成。成稿在工作副本里，点右上角「打开工作区」能看到。')
+              ? (run.merged ? '已完成，成稿已放回文件夹。' : '已完成。成稿在工作副本中，可点击右上角「打开工作区」查看。')
               : (run.merged ? '已完成并合并。' : `已完成。改动在分支 ${run.branch}。`)} />}
             {run.error && <div className="rounded-lg border border-bad/40 bg-bad/10 px-4 py-2 text-[13px] text-bad"><b className="font-medium">出错：</b>{run.error}</div>}
             {canResume && current && (
               <div className="flex items-center gap-3 rounded-lg border border-line bg-panel2 px-4 py-2.5 text-[13px]">
-                <span className="min-w-0 flex-1 text-mute">{run.status === 'error' ? '上一次出错中断了。' : '这次运行停着（比如应用重启过）。'}之前的内容都在，从「{current.name}」接着来。</span>
-                <button className="shrink-0 rounded-lg bg-accent px-3 py-1 text-bg hover:opacity-85" onClick={() => api.resume(run.id)}>{current.kind === 'chat' ? '接着聊' : '继续'}</button>
+                <span className="min-w-0 flex-1 text-mute">{run.status === 'error' ? '上次运行因出错中断。' : '运行已暂停（例如应用重启）。'}已有内容均已保留，可从「{current.name}」继续。</span>
+                <button className="shrink-0 rounded-lg bg-accent px-3 py-1 text-bg hover:opacity-85" onClick={() => api.resume(run.id)}>{current.kind === 'chat' ? '继续对话' : '继续'}</button>
               </div>
             )}
 
@@ -106,8 +106,8 @@ export function RunPage({ run }: { run: RunView }) {
               <div key={`b${i}`} className="space-y-6">
                 <Bubble text={m.q} />
                 <div data-btw>
-                  <Who name="顺便问的" sub={`${m.model} · 只读，不影响正在进行的流程`} />
-                  {m.a ? <Markdown text={m.a} /> : m.error ? <div className="text-[13px] text-bad">{m.error}</div> : <div className="pulse text-[13px] text-mute">在看…</div>}
+                  <Who name="提问" sub={`${m.model} · 只读，不影响正在进行的流程`} />
+                  {m.a ? <Markdown text={m.a} /> : m.error ? <div className="text-[13px] text-bad">{m.error}</div> : <div className="pulse text-[13px] text-mute">思考中…</div>}
                 </div>
               </div>
             ))}
@@ -130,7 +130,7 @@ export function RunPage({ run }: { run: RunView }) {
               <CardPanel run={run} card={card!} full onFull={() => { setWide(false); setEditKey(undefined); }} autoEdit={editKey} />
             ) : showCard ? (
               <>
-                <PaneHead title={card!.title.replace(/^拍板：/, '')} sub="等你拍板，按钮在左边" wide={wide} onWide={() => setWide(true)} onClose={close}
+                <PaneHead title={card!.title.replace(/^待确认：/, '')} sub="待确认，操作按钮在左侧" wide={wide} onWide={() => setWide(true)} onClose={close}
                   // 这张卡片里有可以直接改的文稿：只有一份时在这里给个入口，多份的在左边卡片上分别点
                   onEdit={editActions.length === 1 ? () => { setWide(true); setEditKey(editActions[0].key); } : undefined} />
                 <div className="min-h-0 flex-1"><Artifacts artifacts={card!.artifacts} /></div>
@@ -154,8 +154,8 @@ function PaneHead({ title, sub, wide, onWide, onClose, onEdit }: { title: string
       {sub && <span className="truncate text-xs text-mute">{sub}</span>}
       <span className="flex-1" />
       {onEdit && <button className={btn} onClick={onEdit}>✎ 编辑</button>}
-      <button className={btn} onClick={onWide}>{wide ? '收回侧栏' : '占满'}</button>
-      <button className={btn} title="关上侧栏" onClick={onClose}>关闭</button>
+      <button className={btn} onClick={onWide}>{wide ? '还原' : '最大化'}</button>
+      <button className={btn} title="关闭侧栏" onClick={onClose}>关闭</button>
     </div>
   );
 }
@@ -183,7 +183,7 @@ function StageBlock({ run, stage, isCurrent, onOpen, cardProps }: { run: RunView
   const running = isCurrent && run.status === 'running';
   const card = isCurrent ? run.card : undefined;
   const hasOutput = stage.kind !== 'deliver' && (stage.status === 'final' || stage.status === 'stale' || stage.status === 'awaiting');
-  const state = stage.status === 'final' ? '已定' : stage.status === 'stale' ? '上游变了，要重跑' : running ? '进行中' : card ? '等你' : '';
+  const state = stage.status === 'final' ? '已确认' : stage.status === 'stale' ? '上游已变更，需重新运行' : running ? '进行中' : card ? '待确认' : '';
   // 走完的步骤只留最后几条动作，免得线程太长
   const acts = running ? log.slice(-14) : log.slice(-4);
 
@@ -193,9 +193,9 @@ function StageBlock({ run, stage, isCurrent, onOpen, cardProps }: { run: RunView
       {stage.kind === 'chat' && run.chat.slice(1).map((m, i) => (
         m.who === 'me' ? <div key={i} className="my-4"><Bubble text={m.text} /></div> : <div key={i} className="my-2"><Markdown text={m.text} /></div>
       ))}
-      {stage.kind !== 'chat' && log.length > acts.length && <div className="text-[13px] text-faint">前面还有 {log.length - acts.length} 条动作</div>}
+      {stage.kind !== 'chat' && log.length > acts.length && <div className="text-[13px] text-faint">更早的 {log.length - acts.length} 条已折叠</div>}
       {stage.kind !== 'chat' && <div className="space-y-0.5">{acts.map((e, i) => <Activity key={i} ev={e} />)}</div>}
-      {running && <div className="mt-1 flex items-center gap-2 text-[13px] text-mute"><span className="pulse h-[7px] w-[7px] rounded-full bg-go" />{stage.kind === 'chat' ? '模型在想…' : '在干活…'}</div>}
+      {running && <div className="mt-1 flex items-center gap-2 text-[13px] text-mute"><span className="pulse h-[7px] w-[7px] rounded-full bg-go" />{stage.kind === 'chat' ? '模型思考中…' : '处理中…'}</div>}
       {notices.slice(-3).map((n, i) => <div key={i} className="mt-1.5"><Note text={n.text} tone={n.level === 'error' ? 'text-bad' : n.level === 'warn' ? 'text-warn' : 'text-mute'} /></div>)}
 
       {hasOutput && !card && <button className="mt-1 flex items-center gap-1.5 text-[13px] text-mute hover:text-ink" onClick={onOpen}><PaneIcon />查看产出</button>}
@@ -211,12 +211,12 @@ function Reader({ run, stage, wide, onWide, onClose }: { run: RunView; stage: st
   const name = run.stages.find((s) => s.id === stage)?.name ?? stage;
   return (
     <div data-output={stage} className="flex min-h-0 flex-1 flex-col">
-      <PaneHead title={name} sub="当时的产出" wide={wide} onWide={onWide} onClose={onClose} />
+      <PaneHead title={name} sub="历史产出" wide={wide} onWide={onWide} onClose={onClose} />
       <div className="min-h-0 flex-1">
         {!data ? <div className="p-5 text-[13px] text-mute">加载中…</div>
           // 并排对比要地方：占满了才并排，侧栏里用标签页切换
           : data.artifacts.length ? <Artifacts artifacts={data.artifacts} layout={wide ? data.layout : undefined} />
-          : <div className="p-5 text-[13px] text-mute">这一步还没有产出</div>}
+          : <div className="p-5 text-[13px] text-mute">该步骤暂无产出</div>}
       </div>
     </div>
   );
@@ -240,26 +240,26 @@ function Composer({ run, current }: { run: RunView; current?: StageView }) {
     if (chatting) return void api.chat(run.id, t).catch((e) => setError(clean(e)));
     if (asking) return;
     // 主进程是老版本时还没有这个功能
-    if (!api.btw) return setError('重启应用之后才能用');
+    if (!api.btw) return setError('重启应用后可用');
     api.btw(run.id, t).catch((e) => setError(clean(e)));
   };
 
   const placeholder = chatting ? '回复模型…（回车发送，⇧回车换行）'
-    : blocked ? (run.status === 'running' ? '等模型回复…' : '先点上面的「接着聊」')
-    : run.status === 'running' ? '模型在干活。可以顺便问一句…'
-    : '顺便问一句…';
+    : blocked ? (run.status === 'running' ? '等待模型回复…' : '请先点击上方的「继续对话」')
+    : run.status === 'running' ? '模型运行中，可在此提问…'
+    : '提问…';
   return (
     <div className="shrink-0 px-7 pb-4">
       <div className="mx-auto max-w-[824px] rounded-2xl border border-accent-dim bg-bg px-3 pb-2 pt-2.5 shadow-[0_2px_12px_rgba(0,0,0,.04)]">
-        <textarea aria-label={chatting ? '回复模型' : '顺便问一句'} rows={1} className="block max-h-40 min-h-[26px] w-full resize-none bg-transparent px-1 outline-none placeholder:text-faint disabled:opacity-60"
+        <textarea aria-label={chatting ? '回复模型' : '提问'} rows={1} className="block max-h-40 min-h-[26px] w-full resize-none bg-transparent px-1 outline-none placeholder:text-faint disabled:opacity-60"
           placeholder={placeholder} disabled={blocked} value={text} onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
         <div className="mt-1 flex items-center gap-2">
-          <span className="px-1 text-xs text-mute">{chatting || inChat ? `和${current?.name ?? ''}的模型对话` : '问一句，不影响流程'}</span>
+          <span className="px-1 text-xs text-mute">{chatting || inChat ? `和${current?.name ?? ''}的模型对话` : '提问不影响流程'}</span>
           <span className="flex-1" />
           {inChat && (
             <button className="rounded-lg border border-accent-dim px-3 py-1 text-[13px] hover:bg-panel2 disabled:opacity-40" disabled={!chatting} onClick={() => api.chat(run.id, null)}>
-              定方向，生成简报
+              确定方向，生成简报
             </button>
           )}
           <button aria-label="发送" className="grid h-[30px] w-[30px] place-items-center rounded-full bg-accent text-[15px] leading-none text-bg disabled:opacity-30" disabled={!text.trim() || blocked || (!chatting && asking)} onClick={send}>↑</button>

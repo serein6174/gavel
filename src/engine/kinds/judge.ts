@@ -12,7 +12,7 @@ import { letters } from './parallel.ts';
 const NAMES = ['甲', '乙', '丙', '丁', '戊', '己', '庚', '辛'];
 const KEYS = ['jia', 'yi', 'bing', 'ding', 'wu', 'ji', 'geng', 'xin'];
 // 推翻或要求重评时可以顺手点的原因
-const REASONS = ['漏了关键点', '合并得不好', '更喜欢另一份的思路', '其他'];
+const REASONS = ['遗漏关键点', '合并质量不佳', '更认可另一份的思路', '其他'];
 
 // 还留着的候选（被否掉的不算）
 function candidates(ctx: Ctx, stage: StageSpec) {
@@ -41,7 +41,7 @@ export const judge: KindHandler = {
     if (c.left.length === 1) {
       // 只剩一份，不需要比较，直接作为定稿候选
       await copyFile(outputFile(run, c.a, c.left[0]), final);
-      await writeFile(report, `# 评审跳过\n\n${type.label} ${c.rejected.join('、')} 已被否掉，直接采用${type.label} ${c.left[0]}。\n`);
+      await writeFile(report, `# 评审跳过\n\n${type.label} ${c.rejected.join('、')} 已淘汰，直接采用${type.label} ${c.left[0]}。\n`);
       node.data.map = undefined;
       return { outputs: { main: final, report } };
     }
@@ -93,13 +93,13 @@ export const judge: KindHandler = {
         ? { kind: 'review', label: ctx.pack.types.scores.label, json: outputFile(ctx.run, a, 'scores'), md: reportMd }
         : { kind: 'markdown', label: ctx.pack.types.scores.label, path: reportMd };
       const ans = await ask(ctx, stage, {
-        title: `拍板：定稿${type.label}`,
+        title: `待确认：定稿${type.label}`,
         artifacts: [report, { kind: 'markdown', label: `定稿${type.label}`, path: final }],
         actions: [
           { key: 'y', label: `通过定稿，交给${nextName(ctx, stage)}` },
           { key: 'e', label: `编辑定稿${type.label}`, input: 'edit', editPath: draft },
           ...(compared ? [
-            ...c.left.map((k) => ({ key: `u${k.toLowerCase()}`, label: `推翻${stage.name}：直接用${type.label} ${k} 原文`, reasons: REASONS })),
+            ...c.left.map((k) => ({ key: `u${k.toLowerCase()}`, label: `不采纳${stage.name}结果，直接采用${type.label} ${k} 原文`, reasons: REASONS })),
             { key: 'r', label: `附意见，重新${stage.name}`, input: 'text' as const, inputPrompt: `给${stage.name}的意见`, reasons: REASONS },
           ] : []),
         ],

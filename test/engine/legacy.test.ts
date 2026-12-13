@@ -73,7 +73,7 @@ test('旧版运行停在复核卡（已打回过一轮）：转换后再打回�
   ] });
   await drive(run, desk);
   assert.ok(desk.exhausted && run.done);
-  assert.equal(desk.cards[0].actions[1], '带问题打回主笔修复');
+  assert.equal(desk.cards[0].actions[1], '退回主笔修复');
   const calls = readCalls(script);
   assert.equal(calls.length, 2);
   assert.equal(calls[0].resume, old.execSession);

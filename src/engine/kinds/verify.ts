@@ -8,7 +8,7 @@ import { addTodo } from '../../todos.ts';
 import { agent, alignWorkspace, ask, decide, feedbackLoop, goBack, inputVars, pending, promptText, read, restoreWorkspace, stageById, typeOf, type KindHandler } from '../ctx.ts';
 
 export const verify: KindHandler = {
-  subtitle: () => '1 个模型：逐项审查，向我汇报',
+  subtitle: () => '1 个模型：逐项审查并汇报',
 
   async produce(ctx, stage, a) {
     const { run, ws } = ctx;
@@ -53,7 +53,7 @@ export const verify: KindHandler = {
     const rounds = loop ? iterOf(ctx.run, loop.loop) : 0;
     for (;;) {
       const ans = await ask(ctx, stage, {
-        title: `拍板：${stage.name}结论`,
+        title: `待确认：${stage.name}结论`,
         artifacts: [{ kind: 'verify', label: type.label, json, md: outputFile(ctx.run, a, 'report') }],
         issues: v.issues,
         actions: [
@@ -62,11 +62,11 @@ export const verify: KindHandler = {
           : { key: 'y', label: `仍然接受（忽略${stage.name}意见）`, reasons: ['问题不成立', '问题太小，不值得修', '之后再修', '其他'] },
           ...(target ? [{
             key: 'f',
-            label: `带问题打回${target.name}修复${rounds >= loop!.max ? `（已循环 ${rounds} 轮）` : ''}`,
+            label: `退回${target.name}修复${rounds >= loop!.max ? `（已循环 ${rounds} 轮）` : ''}`,
             input: 'issues' as const,
             inputPrompt: `补充给${target.name}的意见（可留空）`,
           }] : []),
-          ...(v.issues?.length ? [{ key: 't', label: '把问题留作待办（这次不修）', input: 'issues' as const, inputPrompt: '勾选要留下的问题；这里不用填' }] : []),
+          ...(v.issues?.length ? [{ key: 't', label: '转为待办（本次不修复）', input: 'issues' as const, inputPrompt: '勾选要转为待办的问题，无需填写' }] : []),
         ],
       });
       if (ans.key === 'y') { await decide(ctx, stage, 'accept', undefined, ans.reason); return { type: 'passed', value: true }; }
@@ -76,7 +76,7 @@ export const verify: KindHandler = {
         for (const text of picked) await addTodo({ text, repo: ctx.ws.ref.repo, templateId: 'quick', source: { runId: ctx.run.id, stage: stage.id } });
         if (picked.length) {
           await decide(ctx, stage, 'to-todo', picked.join('\n'));
-          ctx.desk.notice(ctx.run, 'ok', `已留作待办 ${picked.length} 条`);
+          ctx.desk.notice(ctx.run, 'ok', `已转为待办 ${picked.length} 条`);
         }
         continue;
       }
@@ -84,7 +84,7 @@ export const verify: KindHandler = {
         const picked: string[] = ans.issues ?? v.issues;
         const feedback = [...picked.map((x, i) => `${i + 1}. ${x}`), ans.text?.trim() && `补充：${ans.text}`].filter(Boolean).join('\n');
         // 没有任何要修的内容就打回，执行积木会当成从头重来，白丢一版
-        if (!feedback) { ctx.desk.notice(ctx.run, 'warn', '没有选要修复的问题，也没有补充意见，没有打回'); continue; }
+        if (!feedback) { ctx.desk.notice(ctx.run, 'warn', '未选择要修复的问题，也未填写补充意见，未退回'); continue; }
         await decide(ctx, stage, 'send-back', feedback);
         return { type: 'passed', value: false, feedback };
       }
@@ -98,6 +98,6 @@ export const verify: KindHandler = {
     const issues: string[] = v.issues ?? [];
     const feedback = issues.length ? issues.map((x, i) => `${i + 1}. ${x}`).join('\n') : String(v.summary ?? '复核没有通过');
     // 不在循环里就没处打回，只能叫人
-    return { outcome: { type: 'passed', value: false, feedback }, issue: `${stage.name}没有通过：${v.summary ?? ''}`, must: !feedbackLoop(ctx, stage) };
+    return { outcome: { type: 'passed', value: false, feedback }, issue: `${stage.name}未通过：${v.summary ?? ''}`, must: !feedbackLoop(ctx, stage) };
   },
 };

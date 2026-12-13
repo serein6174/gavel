@@ -22,7 +22,7 @@ const reveal = (ctx: Ctx, stage: StageSpec, a: Attempt, label: string) =>
   Object.keys(a.outputs).sort().map((k) => `${label} ${k} 是 ${modelOf(ctx, authorOf(stage, a, k))}`).join('，');
 
 export const parallel: KindHandler = {
-  subtitle: (ctx, stage) => `${stage.roles!.length} 个模型：各自独立出${typeOf(ctx, stage).label}`,
+  subtitle: (ctx, stage) => `${stage.roles!.length} 个模型：各自独立撰写${typeOf(ctx, stage).label}`,
 
   async produce(ctx, stage, a) {
     const vars = await inputVars(ctx, stage);
@@ -41,7 +41,7 @@ export const parallel: KindHandler = {
     a.meta = { order: Object.fromEntries(names.map((n, i) => [n, roles[i]])) };
     // 并行、互不可见：各自一个新会话，拿到的提示词完全相同。进度里按角色顺序编号，不带字母，免得泄底
     const quiet = blind(stage);
-    if (quiet) ctx.desk.progress(ctx.run, { stage: stage.id, label: stage.id, kind: 'start', text: `${roles.length} 个模型各自在出${typeOf(ctx, stage).label}（匿名，过程不显示）`, at: new Date().toISOString() });
+    if (quiet) ctx.desk.progress(ctx.run, { stage: stage.id, label: stage.id, kind: 'start', text: `${roles.length} 个模型正在各自撰写${typeOf(ctx, stage).label}（匿名，不显示过程）`, at: new Date().toISOString() });
     const results = await Promise.all(roles.map((role, i) => agent(ctx, stage, a, `${stage.name}${stage.roles!.indexOf(role) + 1}`, role, { access, system, prompt, quiet }).then((r) => ({ r, name: names[i] }))));
     const outputs: Record<string, string> = {};
     for (const { r, name } of results) {
@@ -59,7 +59,7 @@ export const parallel: KindHandler = {
       const a = pending(ctx, stage);
       const left = Object.keys(a.outputs).sort();
       const ans = await ask(ctx, stage, {
-        title: `拍板：${total}份${type.label}`,
+        title: `待确认：${total}份${type.label}`,
         layout: left.length >= 2 ? 'compare' : undefined,
         artifacts: left.map((k) => ({
           kind: 'markdown' as const,
@@ -67,13 +67,13 @@ export const parallel: KindHandler = {
           path: outputFile(ctx.run, a, k),
         })),
         actions: [
-          { key: 'y', label: `${left.length > 1 ? '都' : ''}送去${nextName(ctx, stage)}` },
+          { key: 'y', label: `${left.length > 1 ? '全部' : ''}交给${nextName(ctx, stage)}` },
           ...(left.length > 1 ? left.map((k) => ({
             key: `n${k.toLowerCase()}`,
-            label: left.length === 2 ? `否掉 ${k}，只留 ${left.find((x) => x !== k)}` : `否掉 ${k}`,
+            label: left.length === 2 ? `淘汰 ${k}，保留 ${left.find((x) => x !== k)}` : `淘汰 ${k}`,
             reasons: ['方向不对', '太复杂', '不符合代码现状', '其他'],
           })) : []),
-          { key: 'r', label: `附意见，${total}份都重出`, input: 'text', inputPrompt: `给${stage.name}的意见` },
+          { key: 'r', label: `附意见，${total}份全部重新生成`, input: 'text', inputPrompt: `给${stage.name}的意见` },
         ],
       });
       // 定下来之后揭晓各是谁出的。决策记录里带上作者，以后统计哪个模型的产出被采纳得多

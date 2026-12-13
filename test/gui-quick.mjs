@@ -20,7 +20,7 @@ try {
   await page.waitForFunction(() => document.querySelectorAll('[data-role-select]').length === 2);
   await page.screenshot({ path: join(out, 'q1-new.png') });
   await click('开始');
-  await card('拍板：主笔产出');
+  await card('待确认：主笔产出');
   await page.screenshot({ path: join(out, 'q2-exec.png') });
   // 代码改动在右边的侧栏里看，线程和底下的输入框都还在，可以顺便问一句
   await page.waitForSelector('[data-pane]');
@@ -33,23 +33,23 @@ try {
   await page.mouse.up();
   const after = (await page.locator('[data-pane]').boundingBox()).width;
   if (Math.abs(before - after - 140) > 6) throw new Error(`侧栏应该窄了 140 像素左右，实际从 ${before} 变成 ${after}`);
-  await page.waitForSelector('button:has-text("在侧栏里看") svg');
-  await page.fill('textarea[aria-label="顺便问一句"]', '现在在做什么？');
+  await page.waitForSelector('button:has-text("在侧栏查看") svg');
+  await page.fill('textarea[aria-label="提问"]', '现在在做什么？');
   await page.keyboard.press('Enter');
   await page.waitForSelector('text=主笔正在按需求改代码');
   await page.screenshot({ path: join(out, 'q2-btw.png') });
   await click('交给复核');
-  // 假模型的复核第一次不通过：打回一轮，再接受
-  await card('拍板：复核结论');
-  await click('带问题打回主笔修复');
+  // 假模型的复核第一次不通过：退回一轮，再接受
+  await card('待确认：复核结论');
+  await click('退回主笔修复');
   await click('提交');
-  await card('拍板：主笔产出');
+  await card('待确认：主笔产出');
   await click('交给复核');
-  await card('拍板：复核结论');
+  await card('待确认：复核结论');
   await page.screenshot({ path: join(out, 'q3-verify.png') });
   await page.locator('button', { hasText: /^接受$/ }).first().click();
   await card('合并到仓库');
-  await click('先不合并');
+  await click('暂不合并');
   await page.waitForSelector('text=已完成。改动在分支');
   await page.screenshot({ path: join(out, 'q4-done.png') });
   console.log('quick OK');

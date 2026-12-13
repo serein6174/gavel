@@ -12,7 +12,7 @@ export class TerminalDesk implements Desk {
 
   async decide(_s: RunRef, card: DecisionCard): Promise<Answer> {
     for (;;) {
-      if (card.why) console.log('\n' + c.yellow(`叫你的原因：${card.why}`));
+      if (card.why) console.log('\n' + c.yellow(`需要确认的原因：${card.why}`));
       if (card.summary) console.log('\n' + card.summary);
       for (const a of card.artifacts) {
         if (a.kind === 'review' || a.kind === 'verify') console.log('\n' + (await readFile(a.md, 'utf8')));
@@ -44,7 +44,7 @@ export class TerminalDesk implements Desk {
           return { key: k, issues: card.issues ?? [], text: await askMultiline(act.inputPrompt ?? '补充意见（可留空）') };
         case 'back': {
           const prev = card.backTo ?? [];
-          const bk = await choose('回退到哪一步？（该步及之后的产出会重跑）', [
+          const bk = await choose('回退到哪一步？（该步骤及之后的产出会重新运行）', [
             ...prev.map((p, i) => ({ key: String(i + 1), label: card.stageNames?.[p] ?? p })),
             { key: 'x', label: '取消' },
           ]);

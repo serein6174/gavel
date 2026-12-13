@@ -1,6 +1,6 @@
 gavel: 1
 name: 默认五步
-description: 创意 → 双方案 → 匿名评审合并 → 主笔 → 换模型复核，每一步你来拍板。
+description: 创意 → 双方案 → 匿名评审合并 → 主笔 → 换模型复核，每一步由你确认。
 
 params:
   request: { type: text, label: 需求 }

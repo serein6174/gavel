@@ -76,13 +76,13 @@ export function TemplatesPage() {
       <div className="w-56 shrink-0 overflow-y-auto border-r border-line p-2">
         <div className="px-2 py-1.5 text-xs text-mute">流程模板</div>
         {list.map((t) => (
-          <button key={t.id} onClick={() => { if (!dirty || confirm('有没保存的修改，放弃吗？')) setId(t.id); }}
+          <button key={t.id} onClick={() => { if (!dirty || confirm('有未保存的修改，确定放弃？')) setId(t.id); }}
             className={`w-full rounded-md px-3 py-2 text-left text-sm ${t.id === id ? 'bg-panel2' : 'hover:bg-panel2'}`}>
             <div className="flex items-center gap-2">
               <span className="truncate font-medium">{t.name}</span>
-              {t.error && <span className="shrink-0 text-xs text-bad">有问题</span>}
+              {t.error && <span className="shrink-0 text-xs text-bad">有错误</span>}
             </div>
-            <div className="truncate font-mono text-xs text-mute">{t.id}{t.builtin ? '　自带' : '　自己的'}</div>
+            <div className="truncate font-mono text-xs text-mute">{t.id}{t.builtin ? '　内置' : '　自定义'}</div>
           </button>
         ))}
       </div>
@@ -90,12 +90,12 @@ export function TemplatesPage() {
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex items-center gap-3 border-b border-line px-5 py-3">
           <div className="min-w-0 flex-1">
-            <h1 className="truncate font-semibold">{(check?.ok ? check.name : current?.name) ?? id}{dirty && <span className="ml-2 text-xs font-normal text-warn">有没保存的修改</span>}</h1>
-            <p className="truncate text-xs text-mute">{builtin ? '自带的模板不能直接改。复制一份，就可以按自己的需要调整。' : (check?.ok ? check.description : current?.description) ?? ''}</p>
+            <h1 className="truncate font-semibold">{(check?.ok ? check.name : current?.name) ?? id}{dirty && <span className="ml-2 text-xs font-normal text-warn">未保存</span>}</h1>
+            <p className="truncate text-xs text-mute">{builtin ? '内置模板不可直接修改，复制后即可按需调整。' : (check?.ok ? check.description : current?.description) ?? ''}</p>
           </div>
           {message && <span className="shrink-0 text-xs text-mute">{message}</span>}
           {copyTo === null ? (
-            <button className={`${btn} border border-line hover:border-accent-dim`} onClick={() => setCopyTo(`${id}-2`)}>复制一份</button>
+            <button className={`${btn} border border-line hover:border-accent-dim`} onClick={() => setCopyTo(`${id}-2`)}>创建副本</button>
           ) : (
             <span className="flex shrink-0 items-center gap-2">
               <input autoFocus aria-label="新模板的编号" className="w-36 rounded-md border border-line bg-bg px-2 py-1 font-mono text-sm outline-none focus:border-accent-dim" value={copyTo}
@@ -109,7 +109,7 @@ export function TemplatesPage() {
         </div>
 
         <div className="shrink-0 border-b border-line">
-          {outline ? <Flow outline={outline.outline} className="px-5 pt-4" /> : <div className="p-4 text-sm text-mute">{issues.length ? '模板有问题，改对之后这里会画出流程。' : '加载中…'}</div>}
+          {outline ? <Flow outline={outline.outline} className="px-5 pt-4" /> : <div className="p-4 text-sm text-mute">{issues.length ? '模板有错误，修正后将在此显示流程图。' : '加载中…'}</div>}
         </div>
 
         {issues.length > 0 && (
