@@ -63,7 +63,7 @@ test('改文档：在普通文件夹里写，复核看得到成稿，最后放�
   assert.equal(calls[1].access, 'read');
   assert.equal(calls[1].cwd, run.workspace.path);
   assert.match(calls[1].prompt, /# 成稿\n\n## 方案\.md\n# 年度方案\n\n去年收入 120 万。/);
-  assert.match(calls[2].prompt, /^复核发现了以下问题，请逐条修改文档[\s\S]*1\. 补上结论$/);
+  assert.match(calls[2].prompt, /^复核发现了以下问题，请逐条修改文档[\s\S]*1\. 补上结论\n/);
   assert.ok(calls[2].resume);
 
   assert.equal(readFileSync(join(folder, '方案.md'), 'utf8'), '# 年度方案\n\n结论：增加预算。\n');
@@ -149,4 +149,66 @@ test('主笔写出的文稿你可以直接改：改完是新的一版，复核�
   assert.match(readCalls(script)[1].prompt, /## 方案\.md\n# 年度方案\n\n我自己改的一句。/);
   assert.equal(readFileSync(join(folder, '方案.md'), 'utf8'), '# 年度方案\n\n我自己改的一句。\n');
   assert.ok(run.decisions.some((d) => d.stage === 'write' && d.action === 'edit' && d.note === '方案.md'));
+});
+
+test('同一项连续两轮没修好：退回时带复核原话，这一轮只修它，并换人来修', async () => {
+  const folder = makeFolder();
+  const script = useFakeWith(() => docs([FAIL, FAIL, PASS]));
+  const run = await createRun(folder, '写一页年度方案', 'doc-quick', { fixer: 'codex' });
+  const back = { title: '复核结论', answer: { key: 'f', issues: ['补上结论'], text: '' } };
+  const desk = new ScriptedDesk({ answers: [Y('主笔产出'), back, Y('主笔产出'), back, Y('主笔产出'), Y('复核结论'), Y('将成稿放回文件夹')] });
+  await drive(run, desk);
+  assert.ok(desk.exhausted && run.done);
+
+  const fixes = readCalls(script).filter((c) => c.prompt.includes('请逐条修改文档'));
+  assert.equal(fixes.length, 2);
+  // 第一次退回：主笔自己修，续接原来的会话，看得到复核判不通过的原话
+  assert.equal(fixes[0].agent, 'claude');
+  assert.ok(fixes[0].resume);
+  assert.match(fixes[0].prompt, /## 复核判不通过的项和原话\n\n- R1　有结论\n  全文没有\n\n## 修改要求\n\n1\. 补上结论\n/);
+  assert.match(fixes[0].prompt, /不要靠放弃或弱化原定要求来过关/);
+  assert.doesNotMatch(fixes[0].prompt, /连续没有通过/);
+  // 第二次退回：R1 已经连续两轮没过，换「换人修复」的模型，不续接会话，带上最初的输入
+  assert.equal(fixes[1].agent, 'codex');
+  assert.equal(fixes[1].resume, null);
+  assert.match(fixes[1].prompt, /^你接手一份别人做到一半的工作[\s\S]*# 这份工作最初的输入\n\n## 需求\n写一页年度方案/);
+  assert.match(fixes[1].prompt, /## 连续没有通过的项：本轮只修这几项\n\n- R1　有结论（已连续 2 轮未通过）/);
+  assert.match(fixes[1].prompt, /先在回复里写清楚：前几轮的修法为什么没有被接受/);
+  assert.ok(desk.notices.some((n) => n.text.includes('这一轮换「换人修复」（codex）来修')));
+});
+
+test('没有指定换谁修：连续没过时仍由主笔修，但只修那几项', async () => {
+  const folder = makeFolder();
+  const script = useFakeWith(() => docs([FAIL, FAIL, PASS]));
+  const run = await createRun(folder, '写一页年度方案', 'doc-quick');
+  assert.equal(run.roles.fixer, '');
+  const back = { title: '复核结论', answer: { key: 'f', issues: ['补上结论'], text: '' } };
+  await drive(run, new ScriptedDesk({ answers: [Y('主笔产出'), back, Y('主笔产出'), back, Y('主笔产出'), Y('复核结论'), Y('将成稿放回文件夹')] }));
+  const fixes = readCalls(script).filter((c) => c.prompt.includes('请逐条修改文档'));
+  assert.deepEqual(fixes.map((c) => c.agent), ['claude', 'claude']);
+  assert.ok(fixes[1].resume);
+  assert.match(fixes[1].prompt, /^复核发现了以下问题[\s\S]*## 连续没有通过的项：本轮只修这几项/);
+});
+
+test('主笔认为修不了：不改稿，先出卡让你决定；你给了决定再接着修', async () => {
+  const folder = makeFolder();
+  const script = useFakeWith(() => {
+    const list = docs([FAIL, PASS]);
+    const i = list.findIndex((r) => r.when === '请逐条修改文档');
+    list.splice(i, 0, { when: '请逐条修改文档', times: 1, text: '【需要决定】\n一页的篇幅放不下结论和数据。\n1. 放宽到两页\n2. 删掉数据' });
+    return list;
+  });
+  const run = await createRun(folder, '写一页年度方案', 'doc-quick');
+  const desk = new ScriptedDesk({ answers: [
+    Y('主笔产出'),
+    { title: '复核结论', answer: { key: 'f', issues: ['补上结论'], text: '' } },
+    { title: '主笔无法按要求修复，需要你决定', answer: { key: 'r', text: '放宽到两页' } },
+    Y('主笔产出'), Y('复核结论'), Y('将成稿放回文件夹'),
+  ] });
+  await drive(run, desk);
+  assert.ok(desk.exhausted && run.done);
+  assert.deepEqual(desk.cards[2].actions.slice(0, 3), ['保持现状，交给复核', '编辑文稿', '给出决定，继续修改']);
+  const fixes = readCalls(script).filter((c) => c.prompt.includes('请逐条修改文档'));
+  assert.match(fixes[1].prompt, /放宽到两页/);
+  assert.ok(!desk.notices.some((n) => n.text === '本轮没有产生改动'));
 });

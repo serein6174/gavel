@@ -113,7 +113,11 @@ export async function drive(run: RunV2, desk: Desk): Promise<void> {
           if (!o.value && loop) {
             // 不通过：循环多一轮，问题清单交给执行积木。轮次变了，循环体里的积木自然失效重跑
             run.loops[loop.loop] = { iter: iterOf(run, loop.loop) + 1 };
-            nodeOf(run, loop.feedback.to).feedback = o.feedback;
+            const to = nodeOf(run, loop.feedback.to);
+            to.feedback = o.feedback;
+            // 同一项连续没过、模板指定了换谁、这个角色也绑了模型：这一轮换人修
+            const other = o.escalate ? loop.feedback.escalate : undefined;
+            to.fixRole = other && run.roles[other] ? other : undefined;
           }
           break;
         }

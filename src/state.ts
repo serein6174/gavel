@@ -34,6 +34,8 @@ export interface NodeState {
   session?: string;
   // 带给下一次尝试的意见或待修复问题
   feedback?: string;
+  // 这一次修复换哪个角色的模型来做（同一项连续没过时）
+  fixRole?: string;
   // 每次「重做」加一，让指纹变化
   gen: number;
   // 积木私有的数据，如比较积木的匿名映射、复核的结论
@@ -191,6 +193,7 @@ export function redo(run: RunV2, t: Template, stageId: string, opts: { feedback?
   node.final = undefined;
   node.gen += 1;
   node.feedback = opts.feedback;
+  node.fixRole = undefined;
   if (opts.fresh) for (const l of loopsOf(t, stageId)) run.loops[l.loop] = { iter: 1 };
 }
 
@@ -206,6 +209,7 @@ export async function reopen(run: RunV2, t: Template, stageId: string): Promise<
     const node = nodeOf(run, s.id);
     node.gen += 1;
     node.feedback = undefined;
+    node.fixRole = undefined;
     for (const l of loopsOf(t, s.id)) run.loops[l.loop] = { iter: 1 };
   }
   run.done = false;

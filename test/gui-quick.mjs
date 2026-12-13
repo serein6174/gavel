@@ -16,8 +16,9 @@ try {
   await page.fill('input[placeholder^="/Users"]', repo);
   await page.fill('textarea', '把问候语改成你好');
   await page.click('[data-template="quick"]');
-  // 小改动只有主笔和复核两个角色，模型直接在流程图上选
-  await page.waitForFunction(() => document.querySelectorAll('[data-role-select]').length === 2);
+  // 小改动只有主笔和复核两个角色，模型直接在流程图上选；主笔下面还有一个「换人修复」，默认不换人
+  await page.waitForFunction(() => document.querySelectorAll('[data-role-select]').length === 3);
+  if ((await page.inputValue('select[data-role-select="fixer"]')) !== '') throw new Error('换人修复默认应该是不换人');
   await page.screenshot({ path: join(out, 'q1-new.png') });
   await click('开始');
   await card('待确认：主笔产出');

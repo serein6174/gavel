@@ -12,6 +12,8 @@ roles:
   judge:     { default: claude, label: 评审 }
   author:    { default: claude, label: 主笔 }
   reviewer:  { default: codex, label: 复核 }
+  # 同一项连续两轮没修好时换它来修；不选模型就是不换人
+  fixer:     { default: "", label: 换人修复, optional: true }
 
 constraints:
   - { differ: [planner_a, planner_b], by: model, level: prefer, message: 两个规划者是同一个模型，方案容易趋同。 }
@@ -58,7 +60,7 @@ stages:
     name: 主笔与复核
     max: 3
     until: verify.passed
-    feedback: { from: [verify], to: exec }
+    feedback: { from: [verify], to: exec, escalate: fixer }
     on_max: gate
     stages:
       - id: exec

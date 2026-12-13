@@ -8,6 +8,8 @@ params:
 roles:
   author:   { default: claude, label: 主笔 }
   reviewer: { default: codex, label: 复核 }
+  # 同一项连续两轮没修好时换它来修；不选模型就是不换人
+  fixer:    { default: "", label: 换人修复, optional: true }
 
 constraints:
   - { differ: [author, reviewer], by: model, level: prefer, message: 注意：复核与主笔是同一个模型 }
@@ -17,7 +19,7 @@ stages:
     name: 主笔与复核
     max: 3
     until: verify.passed
-    feedback: { from: [verify], to: exec }
+    feedback: { from: [verify], to: exec, escalate: fixer }
     on_max: gate
     stages:
       - id: exec

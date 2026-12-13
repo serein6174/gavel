@@ -52,7 +52,8 @@ export interface LoopSpec {
   // '<积木编号>.passed'，多个用 and 连接
   until: string;
   // 退出条件不满足时，把 from 的问题清单交给 to，再跑一轮
-  feedback: { from: string[]; to: string };
+  // escalate：同一项连续两轮没过时，换这个角色的模型来修（角色没绑模型就不换）
+  feedback: { from: string[]; to: string; escalate?: string };
   on_max: 'gate';
   stages: NodeSpec[];
 }
@@ -83,7 +84,8 @@ export interface Template {
   // 花费上限（美元）。到了会停下来问你
   limits?: { budget_usd?: number };
   // 角色：默认用哪个模型，以及给人看的名字
-  roles: Record<string, { default: string; label?: string }>;
+  // optional：可以不绑模型（default 写空字符串），用到它的功能就不启用
+  roles: Record<string, { default: string; label?: string; optional?: boolean }>;
   constraints: Constraint[];
   stages: NodeSpec[];
   dir: string;

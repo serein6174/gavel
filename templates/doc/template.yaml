@@ -13,6 +13,8 @@ roles:
   judge:      { default: claude, label: 评审 }
   author:     { default: claude, label: 主笔 }
   reviewer:   { default: codex, label: 复核 }
+  # 同一项连续两轮没修好时换它来修；不选模型就是不换人
+  fixer:      { default: "", label: 换人修复, optional: true }
 
 constraints:
   - { differ: [outliner_a, outliner_b], by: model, level: prefer, message: 两份大纲出自同一个模型，容易趋同。 }
@@ -59,7 +61,7 @@ stages:
     name: 写作与复核
     max: 3
     until: verify.passed
-    feedback: { from: [verify], to: write }
+    feedback: { from: [verify], to: write, escalate: fixer }
     on_max: gate
     stages:
       - id: write

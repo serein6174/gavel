@@ -24,7 +24,8 @@ async function scenario(name: string, chat: (string | null)[], answers: Scripted
       // 经批准的变化：合并有了自己的积木编号，决策也记在它名下
       // 经批准的变化：复核卡多了「留作待办」
       cards: desk.cards.map((c) => ({ ...c, actions: c.actions.filter((a) => !a.includes('转为待办')), ...(c.stage === 'merge' ? { stage: 'done' } : {}) })),
-      calls: readCalls(script),
+      // 经批准的变化：修复轮的提示词多了复核的原话和修复规则，只对照开头那一句
+      calls: readCalls(script).map(fixHead),
       decisions: run.decisions.map((d) => [d.stage === 'merge' ? 'verify' : d.stage, d.action]),
       // 经批准的变化：并行产出对你也匿名，定下来之后多一条「揭晓」的提示
       notices: desk.notices.filter((n) => !n.text.startsWith('揭晓：')),
@@ -32,11 +33,14 @@ async function scenario(name: string, chat: (string | null)[], answers: Scripted
     { repo, runId: run.id, worktree: run.workspace.path },
   );
   const expected: any = golden(name, actual);
+  expected.calls = expected.calls.map(fixHead);
   // 基线里的方案标签带着模型名，现在拍板时不显示
   for (const c of expected.cards) for (const a of c.artifacts) a.label = a.label.replace(/（(claude|codex)）$/, '');
   assert.deepEqual(actual, expected);
   if (name === 'default-happy') assert.deepEqual(desk.notices.filter((n) => n.text.startsWith('揭晓：')).map((n) => n.text), ['揭晓：方案 A 是 claude，方案 B 是 codex']);
 }
+
+const fixHead = (c: any) => (typeof c?.prompt === 'string' && c.prompt.startsWith('复核发现了以下问题') ? { ...c, prompt: c.prompt.split('\n')[0] } : c);
 
 test('默认五步：一路通过（对照旧引擎基线）', () =>
   scenario('default-happy', ['再想想', null], [

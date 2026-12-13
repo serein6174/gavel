@@ -158,6 +158,7 @@ export function TodosPage({ runs, onOpenRun }: { runs: Record<string, RunView>; 
                             <label key={r.name} className="flex items-center justify-between rounded-md border border-line px-3 py-1.5 text-sm">
                               <span>{r.label}</span>
                               <select className="bg-transparent text-accent outline-none" value={c.roles?.[r.name] ?? r.default} onChange={(e) => set(t.id, { roles: { ...c.roles, [r.name]: e.target.value } })}>
+                                {r.optional && <option value="">不启用</option>}
                                 {models.map((m) => <option key={m.name} value={m.name}>{m.name}</option>)}
                               </select>
                             </label>

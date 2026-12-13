@@ -92,7 +92,7 @@ const BAD: [string, (t: string) => string, string, string?][] = [
   ['run 带了角色', (t) => t.replace('      - id: verify\n', RUN.replace('        kind: run\n', '        kind: run\n        role: author\n') + '      - id: verify\n'), 'run 不需要角色'],
   ['未知字段', (t) => t.replace('kind: chat', 'kind: chat\n    colour: red'), '未知字段 colour', 'colour: red'],
   ['编号重复', (t) => t.replace('- id: review', '- id: plan'), '编号 plan 重复了'],
-  ['打回去向不在循环里', (t) => t.replace('to: exec }', 'to: plan }'), 'plan 不在这个循环里'],
+  ['打回去向不在循环里', (t) => t.replace('to: exec,', 'to: plan,'), 'plan 不在这个循环里'],
   ['until 写法不对', (t) => t.replace('until: verify.passed', 'until: verify.ok'), 'until 写成'],
   ['提示词路径越界', (t) => t.replace('prompt: builtin:plan\n', 'prompt: ../secret.md\n'), '必须在模板目录里'],
   ['没有这个内置提示词', (t) => t.replace('prompt: builtin:plan\n', 'prompt: builtin:nope\n'), '没有内置提示词 nope'],

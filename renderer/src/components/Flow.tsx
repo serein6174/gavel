@@ -61,6 +61,19 @@ function StageBox({ n, live, pick }: { n: Stage; live?: FlowLive; pick?: FlowPic
             </span>
           </label>
         ))}
+        {n.escalate && (
+          <label className="mt-1.5 block" title="同一项连续两轮没修好时，换这个模型来修">
+            <span className="mb-0.5 block text-[11px] text-mute">{n.escalate.label}</span>
+            <span className="relative block">
+              <select data-role-select={n.escalate.id} aria-label={n.escalate.label} className="w-full cursor-pointer appearance-none truncate rounded-md border border-line bg-bg py-1 pl-2 pr-6 text-[13px] outline-none hover:border-accent-dim focus:border-ink"
+                value={pick.roles[n.escalate.id] ?? ''} onChange={(e) => pick.onPick(n.escalate!.id, e.target.value)}>
+                <option value="">不换人</option>
+                {pick.models.map((m) => <option key={m.name} value={m.name}>{m.name}</option>)}
+              </select>
+              <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[10px] text-mute">▾</span>
+            </span>
+          </label>
+        )}
         {(GATE[n.gate] || n.kind === 'chat') && <div className="mt-1.5 text-[11.5px] text-mute">{[n.kind === 'chat' ? '与你对话' : '', GATE[n.gate]].filter(Boolean).join(' · ')}</div>}
       </div>
     );

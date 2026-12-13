@@ -110,7 +110,7 @@ export interface TemplateInfo {
   // 领域的名字，以及它在什么里面干活
   domainLabel: string;
   workspace: 'git' | 'folder';
-  roles: { name: string; label: string; default: string }[];
+  roles: { name: string; label: string; default: string; optional?: boolean }[];
   params: { name: string; label: string; default?: string }[];
   budgetUsd?: number;
   // 流程的结构，画流程图用
@@ -138,7 +138,7 @@ export async function listTemplates(pack: Pack): Promise<TemplateInfo[]> {
       if (!existsSync(join(dir, 'template.yaml'))) continue;
       try {
         const t = await loadTemplate(dir, pack);
-        out.set(id, { id, name: t.name, description: t.description, domainLabel: t.pack.label, workspace: t.pack.workspace, roles: Object.entries(t.roles).map(([name, r]) => ({ name, label: r.label ?? name, default: r.default })),
+        out.set(id, { id, name: t.name, description: t.description, domainLabel: t.pack.label, workspace: t.pack.workspace, roles: Object.entries(t.roles).map(([name, r]) => ({ name, label: r.label ?? name, default: r.default, ...(r.optional ? { optional: true } : {}) })),
           params: Object.entries(t.params).filter(([k]) => k !== 'request').map(([name, p]) => ({ name, label: p.label ?? name, default: p.default })),
           budgetUsd: t.limits?.budget_usd, outline: outlineOf(t as Template), builtin, dir,
         });

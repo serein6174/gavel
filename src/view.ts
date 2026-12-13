@@ -62,7 +62,7 @@ export interface TemplateView {
   // 属于哪个领域（写代码、写文档），以及在什么里面干活
   domainLabel: string;
   workspace: 'git' | 'folder';
-  roles: { name: string; label: string; default: string }[];
+  roles: { name: string; label: string; default: string; optional?: boolean }[];
   // 除需求之外的参数，新建时可以改
   params: { name: string; label: string; default?: string }[];
   // 模板里写的花费上限（美元）

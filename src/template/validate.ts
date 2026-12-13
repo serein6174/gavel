@@ -103,6 +103,7 @@ export function validate(doc: unknown, pack: Pack): RawIssue[] {
   const roles: Record<string, any> = isObj(doc.roles) ? doc.roles : {};
   if (!isObj(doc.roles)) err(['roles'], '缺少角色定义 roles');
   for (const [k, v] of Object.entries(roles)) {
+    if (isObj(v) && v.optional === true && v.default === '') continue;
     if (!isObj(v) || !isStr(v.default)) err(['roles', k], `角色 ${k} 缺少默认模型 default`);
   }
 
@@ -315,6 +316,7 @@ export function validate(doc: unknown, pack: Pack): RawIssue[] {
     });
     if (!l.body.includes(fb.to)) err([...l.at, 'feedback', 'to'], seen.has(fb.to) ? `${fb.to} 不在这个循环里` : `引用了不存在的积木 ${fb.to}`);
     else if (seen.get(fb.to)!.spec.kind !== 'execute') err([...l.at, 'feedback', 'to'], `${fb.to} 不是 execute 积木，不能接收待修复问题`);
+    if (fb.escalate !== undefined && !(isStr(fb.escalate) && fb.escalate in roles)) err([...l.at, 'feedback', 'escalate'], `escalate 要写一个已定义的角色`);
   }
 
   return issues;
@@ -333,6 +335,7 @@ export function checkBindings(t: Template, roles: Record<string, string>): { err
   const warnings: string[] = [];
   for (const [k, v] of Object.entries(roles)) {
     if (!(k in t.roles)) errors.push(`模板里没有角色 ${k}`);
+    else if (v === '' && t.roles[k].optional) continue;
     else if (!modelInfo(v)) errors.push(`角色 ${k} 绑定了未知的模型 ${v}（可用：${modelNames().join('、')}）`);
   }
   for (const c of t.constraints) {

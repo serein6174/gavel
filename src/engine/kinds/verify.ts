@@ -3,9 +3,47 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { readDocText } from '../../doc-text.ts';
 import { renderPrompt } from '../../packs/types.ts';
-import { attemptDir, iterOf, outputFile } from '../../state.ts';
+import { attemptDir, iterOf, nodeOf, outputFile, type Attempt } from '../../state.ts';
 import { addTodo } from '../../todos.ts';
-import { agent, alignWorkspace, ask, decide, feedbackLoop, goBack, inputVars, pending, promptText, read, restoreWorkspace, stageById, typeOf, type KindHandler } from '../ctx.ts';
+import { agent, alignWorkspace, ask, decide, feedbackLoop, goBack, inputVars, pending, promptText, read, restoreWorkspace, stageById, typeOf, type Ctx, type KindHandler } from '../ctx.ts';
+import type { StageSpec } from '../../template/types.ts';
+
+// 编号在各轮之间对得上的项（简报的要求、方案的步骤）。复核自己临时编的 F1、X1 每轮指的不是同一件事，不算
+const stableId = (id: unknown) => typeof id === 'string' && !/^[FX]\d/i.test(id);
+
+// 到这一次为止，各项已经连续几轮没通过（只列连续两轮以上的）
+async function repeats(ctx: Ctx, stage: StageSpec, a: Attempt): Promise<{ id: string; title: string; rounds: number }[]> {
+  const past = nodeOf(ctx.run, stage.id).attempts.filter((x) => x.n <= a.n && x.status === 'done' && 'main' in x.outputs && x.by !== 'human').sort((x, y) => y.n - x.n);
+  const reports: any[] = [];
+  for (const x of past) { try { reports.push(JSON.parse(await read(outputFile(ctx.run, x, 'main')))); } catch { break; } }
+  const failed = (v: any) => new Map<string, string>((v?.items ?? []).filter((i: any) => i.status === 'fail' && stableId(i.id)).map((i: any) => [i.id, String(i.title ?? '')]));
+  const out: { id: string; title: string; rounds: number }[] = [];
+  for (const [id, title] of failed(reports[0])) {
+    let rounds = 1;
+    while (rounds < reports.length && failed(reports[rounds]).has(id)) rounds += 1;
+    if (rounds >= 2) out.push({ id, title, rounds });
+  }
+  return out;
+}
+
+// 交给主笔的修复说明：不只是一行行的要求，还带上复核判不通过的原话；有连续没过的项时，这一轮只修它们
+function fixBrief(v: any, picked: string[], extra: string | undefined, stuck: { id: string; title: string; rounds: number }[]): string {
+  const fails: any[] = (v.items ?? []).filter((i: any) => i.status === 'fail');
+  const reason = (i: any) => `- ${i.id}　${i.title}\n  ${String(i.evidence ?? '').replace(/\n/g, '\n  ')}`;
+  const parts: string[] = [];
+  if (stuck.length) {
+    const ids = new Set(stuck.map((s) => s.id));
+    parts.push(`## 连续没有通过的项：本轮只修这几项\n\n${stuck.map((s) => `- ${s.id}　${s.title}（已连续 ${s.rounds} 轮未通过）`).join('\n')}\n\n前几轮对它们的修改都没有被复核接受，说明之前的修法不对路。其余问题这一轮先不动。`);
+    parts.push(`## 复核判这几项不通过的原话\n\n${fails.filter((i) => ids.has(i.id)).map(reason).join('\n')}`);
+    const others = fails.filter((i) => !ids.has(i.id));
+    if (others.length) parts.push(`## 其余未通过的项（供参考，可能和上面是同一个根源）\n\n${others.map(reason).join('\n')}`);
+  } else if (fails.length) {
+    parts.push(`## 复核判不通过的项和原话\n\n${fails.map(reason).join('\n')}`);
+  }
+  if (picked.length) parts.push(`## ${stuck.length ? '复核提出的全部修改要求（本轮只做和上面几项有关的）' : '修改要求'}\n\n${picked.map((x, i) => `${i + 1}. ${x}`).join('\n')}`);
+  if (extra?.trim()) parts.push(`## 用户补充\n\n${extra.trim()}`);
+  return parts.join('\n\n');
+}
 
 export const verify: KindHandler = {
   subtitle: () => '1 个模型：逐项审查并汇报',
@@ -51,9 +89,12 @@ export const verify: KindHandler = {
     const loop = feedbackLoop(ctx, stage);
     const target = loop && stageById(ctx, loop.feedback.to);
     const rounds = loop ? iterOf(ctx.run, loop.loop) : 0;
+    const stuck = v.verdict === 'pass' ? [] : await repeats(ctx, stage, a);
+    const other = stuck.length && loop?.feedback.escalate && ctx.run.roles[loop.feedback.escalate] ? ctx.t.roles[loop.feedback.escalate]?.label ?? loop.feedback.escalate : undefined;
     for (;;) {
       const ans = await ask(ctx, stage, {
         title: `待确认：${stage.name}结论`,
+        summary: stuck.length ? `连续未通过：${stuck.map((s) => `${s.id}（${s.rounds} 轮）`).join('、')}。再退回时，这一轮只修这几项${other ? `，并换「${other}」的模型来修` : ''}。` : undefined,
         artifacts: [{ kind: 'verify', label: type.label, json, md: outputFile(ctx.run, a, 'report') }],
         issues: v.issues,
         actions: [
@@ -82,11 +123,11 @@ export const verify: KindHandler = {
       }
       if (ans.key === 'f') {
         const picked: string[] = ans.issues ?? v.issues;
-        const feedback = [...picked.map((x, i) => `${i + 1}. ${x}`), ans.text?.trim() && `补充：${ans.text}`].filter(Boolean).join('\n');
         // 没有任何要修的内容就打回，执行积木会当成从头重来，白丢一版
+        const feedback = picked.length || ans.text?.trim() ? fixBrief(v, picked, ans.text, stuck) : '';
         if (!feedback) { ctx.desk.notice(ctx.run, 'warn', '未选择要修复的问题，也未填写补充意见，未退回'); continue; }
         await decide(ctx, stage, 'send-back', feedback);
-        return { type: 'passed', value: false, feedback };
+        return { type: 'passed', value: false, feedback, escalate: stuck.length > 0 };
       }
       return goBack(ctx, stage, ans);
     }
@@ -96,8 +137,9 @@ export const verify: KindHandler = {
     const v = JSON.parse(await read(outputFile(ctx.run, pending(ctx, stage), 'main')));
     if (v.verdict === 'pass') return { outcome: { type: 'passed', value: true } };
     const issues: string[] = v.issues ?? [];
-    const feedback = issues.length ? issues.map((x, i) => `${i + 1}. ${x}`).join('\n') : String(v.summary ?? '复核没有通过');
+    const stuck = await repeats(ctx, stage, pending(ctx, stage));
+    const feedback = fixBrief(v, issues, undefined, stuck) || String(v.summary ?? '复核没有通过');
     // 不在循环里就没处打回，只能叫人
-    return { outcome: { type: 'passed', value: false, feedback }, issue: `${stage.name}未通过：${v.summary ?? ''}`, must: !feedbackLoop(ctx, stage) };
+    return { outcome: { type: 'passed', value: false, feedback, escalate: stuck.length > 0 }, issue: `${stage.name}未通过：${v.summary ?? ''}`, must: !feedbackLoop(ctx, stage) };
   },
 };

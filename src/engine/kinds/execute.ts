@@ -5,6 +5,19 @@ import { renderPrompt } from '../../packs/types.ts';
 import { attemptDir, nodeOf, outputFile } from '../../state.ts';
 import { agent, ask, decide, editCopy, goBack, humanAttempt, inputVars, nextName, pending, promptText, read, takeEdit, type KindHandler } from '../ctx.ts';
 
+// 修复轮的规矩，不管模板用的是哪份提示词都带上
+const FIX_RULES = `
+
+## 修复规则
+- 动手前先想清楚：复核为什么判不通过，要补上的到底是什么。
+- 不要靠放弃或弱化原定要求来过关（比如把论点改弱、把功能砍掉、把被指出问题的内容直接删掉）。改完之后仍然要满足最初的要求。
+- 如果你判断在现有约束下（篇幅、材料、范围等）无法同时满足原定要求和复核意见：不要修改任何文件，回复的第一行只写「${'【需要决定】'}」，然后说明卡在哪里，并给出两三个可供用户选择的处理办法和各自的代价。`;
+
+const STUCK_RULES = `
+- 这一轮有连续没通过的项。先在回复里写清楚：前几轮的修法为什么没有被接受；两三种和之前不同的修法；你选哪一种、为什么。然后再动手，而且只修这几项。`;
+
+const BLOCKED = /^\s*【需要决定】/;
+
 export const execute: KindHandler = {
   subtitle: () => '1 个模型：按定稿方案执行',
 
@@ -20,42 +33,53 @@ export const execute: KindHandler = {
 
     let prompt: string;
     let resume: string | undefined;
+    let role = stage.role!;
     if (node.feedback) {
       // 在上一版基础上修，续接同一会话，保留上下文；上次被打断留下的半成品先清掉
       if (!(await ws.isClean())) await ws.resetTo(await ws.head());
-      prompt = renderPrompt(promptText(ctx, stage.fix!), { feedback: node.feedback });
-      resume = node.session;
+      prompt = renderPrompt(promptText(ctx, stage.fix!), { feedback: node.feedback }) + FIX_RULES + (node.feedback.startsWith('## 连续没有通过的项') ? STUCK_RULES : '');
+      if (node.fixRole) {
+        // 换人修：新来的模型没有前面的上下文，把任务的输入一起交给它
+        role = node.fixRole;
+        prompt = `你接手一份别人做到一半的工作：前面的人连续几轮都没能修好下面的问题，现在换你来。当前目录里是他留下的版本，在它的基础上改。\n\n# 这份工作最初的输入\n\n${(await inputVars(ctx, stage)).inputs ?? ''}\n\n# 要你做的\n\n${prompt}`;
+        desk.notice(run, 'info', `同一项连续未通过，这一轮换「${ctx.t.roles[role]?.label ?? role}」（${run.roles[role]}）来修`);
+      } else resume = node.session;
     } else {
       await ws.resetTo(ws.ref.baseSha);
       prompt = renderPrompt(promptText(ctx, stage.prompt!), await inputVars(ctx, stage));
     }
     desk.notice(run, 'info', ws.describe());
-    const r = await agent(ctx, stage, a, `exec-${round}`, stage.role!, {
+    const r = await agent(ctx, stage, a, `exec-${round}`, role, {
       access: 'write', system: stage.system ? promptText(ctx, stage.system) : undefined, prompt, resume,
     });
-    node.session = r.sessionId;
+    // 换人修的那一轮不接管会话：之后主笔再修，续接的还是它自己的
+    const own = role === stage.role;
+    if (own) node.session = r.sessionId;
     const committed = await ws.commit(`gavel: ${stage.name}第 ${round} 轮`);
-    if (!committed) desk.notice(run, 'warn', '本轮没有产生改动');
-    a.meta = { changed: !!committed };
+    if (!committed && !BLOCKED.test(r.text)) desk.notice(run, 'warn', '本轮没有产生改动');
+    // 主笔认为修不了、要用户先做决定：它没有改文件，回复以约定的标记开头
+    const blocked = !!node.feedback && !committed && BLOCKED.test(r.text);
+    a.meta = { changed: !!committed, ...(blocked ? { blocked: r.text.replace(BLOCKED, '').trim().slice(0, 6000) } : {}) };
 
     const log = join(dir, 'exec-log.md');
     await writeFile(log, `${before}\n\n# 第 ${round} 轮${node.feedback ? '（修复复核问题）' : ''}\n\n${r.text}\n`);
     const patch = join(dir, ctx.pack.types.changeset.file);
     await writeFile(patch, await ws.diff());
     // 改动集的哈希就是版本号
-    return { outputs: { main: { file: patch, hash: await ws.head() }, log }, sessionId: r.sessionId };
+    return { outputs: { main: { file: patch, hash: await ws.head() }, log }, sessionId: own ? r.sessionId : node.session };
   },
 
   async gate(ctx, stage) {
     for (;;) {
       const a = pending(ctx, stage);
+      const blocked = typeof a.meta?.blocked === 'string' ? a.meta.blocked : undefined;
       const previews = ctx.pack.preview ? (await ctx.ws.changedFiles()).filter(ctx.pack.preview).slice(0, 4) : [];
       // 纯文本的文稿可以由你直接改（docx 这类改不了）；改的是一份草稿，确认后才写回工作区
       const editable = previews.filter((f) => /\.(md|markdown|txt)$/i.test(f));
       const drafts = await Promise.all(editable.map((f) => editCopy(ctx, stage, join(ctx.ws.workPath(), f))));
       const ans = await ask(ctx, stage, {
-        title: `待确认：${stage.name}产出`,
-        summary: '改动统计：\n' + ((await ctx.ws.diffStat()) || '（无改动）'),
+        title: blocked ? `待确认：${stage.name}无法按要求修复，需要你决定` : `待确认：${stage.name}产出`,
+        summary: blocked ? `${stage.name}没有修改任何内容，原因如下。\n\n${blocked}` : '改动统计：\n' + ((await ctx.ws.diffStat()) || '（无改动）'),
         artifacts: [
           // 写文档时把成稿本身摆在最前面，比看差异舒服
           ...previews.map((f) => ({ kind: 'markdown' as const, label: f, path: join(ctx.ws.workPath(), f) })),
@@ -63,9 +87,9 @@ export const execute: KindHandler = {
           { kind: 'markdown', label: '执行日志', path: outputFile(ctx.run, a, 'log') },
         ],
         actions: [
-          { key: 'y', label: `交给${nextName(ctx, stage)}` },
+          { key: 'y', label: blocked ? `保持现状，交给${nextName(ctx, stage)}` : `交给${nextName(ctx, stage)}` },
           ...editable.map((f, i) => ({ key: `e${i}`, label: editable.length > 1 ? `编辑 ${f}` : '编辑文稿', input: 'edit' as const, editPath: drafts[i] })),
-          { key: 'r', label: '附意见，继续修改', input: 'text', inputPrompt: `给${stage.name}的修改意见` },
+          { key: 'r', label: blocked ? '给出决定，继续修改' : '附意见，继续修改', input: 'text', inputPrompt: blocked ? `告诉${stage.name}按哪个办法处理` : `给${stage.name}的修改意见` },
           { key: 'x', label: '放弃改动，重新实现', danger: true },
         ],
       });
@@ -94,7 +118,9 @@ export const execute: KindHandler = {
 
   async auto(ctx, stage) {
     // 看这一轮有没有改东西，而不是看相对基线的累计改动：修复轮什么都没改也要算状况
-    const unchanged = pending(ctx, stage).meta?.changed === false;
+    const meta = pending(ctx, stage).meta;
+    if (meta?.blocked) return { outcome: { type: 'final' }, issue: `${stage.name}认为无法按要求修复，需要你决定`, must: true };
+    const unchanged = meta?.changed === false;
     return { outcome: { type: 'final' }, issue: unchanged ? `${stage.name}本轮没有产生任何改动` : undefined };
   },
 };

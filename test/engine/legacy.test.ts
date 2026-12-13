@@ -77,7 +77,7 @@ test('旧版运行停在复核卡（已打回过一轮）：转换后再打回�
   const calls = readCalls(script);
   assert.equal(calls.length, 2);
   assert.equal(calls[0].resume, old.execSession);
-  assert.match(calls[0].prompt, /^复核发现了以下问题[\s\S]*1\. README 里加用法说明$/);
+  assert.match(calls[0].prompt, /^复核发现了以下问题[\s\S]*1\. README 里加用法说明\n/);
   // 执行日志接着旧的往下写
   assert.match(calls[1].prompt, /# 第 1 轮[\s\S]*# 第 2 轮（修复复核问题）[\s\S]*# 第 3 轮（修复复核问题）/);
   assert.equal(run.loops.fix.iter, 3);
@@ -89,7 +89,7 @@ test('旧版已完成的运行：转换后是完成状态，历史产出都在',
   assert.equal(run.done, true);
   const t = await loadTemplate(templateDirOf(id), codePack);
   assert.deepEqual(order(t).filter((s) => isValid(run, t, s.id)).map((s) => s.id), ['brief', 'plan', 'review', 'exec', 'verify', 'merge']);
-  assert.deepEqual(run.roles, { ideator: 'claude', planner_a: 'claude', planner_b: 'codex', judge: 'claude', author: 'claude', reviewer: 'codex' });
+  assert.deepEqual(run.roles, { ideator: 'claude', planner_a: 'claude', planner_b: 'codex', judge: 'claude', author: 'claude', reviewer: 'codex', fixer: '' });
   assert.ok(existsSync(join(runDir(id), 'state.v1.json')));
   assert.ok(existsSync(join(runDir(id), '3-review', 'plan-final.md')), '旧的阶段目录原样保留');
   assert.ok(existsSync(join(runDir(id), 'stages', 'brief', 'chat.md')));

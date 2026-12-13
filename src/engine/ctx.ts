@@ -39,7 +39,8 @@ export type Outcome =
   | { type: 'redo'; feedback?: string; fresh?: boolean }
   | { type: 'back'; to: string }
   // 仅复核：结论是否通过；不通过时带上交给执行积木的待修复问题
-  | { type: 'passed'; value: boolean; feedback?: string }
+  // escalate：有同一项连续两轮没过，这一轮修复可以换人
+  | { type: 'passed'; value: boolean; feedback?: string; escalate?: boolean }
   // 仅交付：stop 这次运行到此结束；pause 没做成，先停下，之后可以再来
   | { type: 'stop' }
   | { type: 'pause' };
