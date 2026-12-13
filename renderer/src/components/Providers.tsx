@@ -139,7 +139,7 @@ export function Providers() {
             </div>
           );
         })}
-        {!list.length && !draft && <p className="text-[13px] text-mute">尚未添加接入点。添加后可使用 claude、codex 之外的模型。</p>}
+        {!list.length && !draft && <p className="text-[13px] text-mute">尚未添加接入点。添加后可使用订阅命令行之外的模型。</p>}
       </div>
       <p className="mt-3 text-xs text-mute">接入点的模型通过接口调用，读写文件和执行命令由 Gavel 代为完成；执行命令时优先在沙箱中运行，没有沙箱时逐条请你确认。</p>
     </div>

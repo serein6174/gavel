@@ -4,12 +4,20 @@ import type { EnvCheck } from '../../../src/view.ts';
 import { api } from '../api.ts';
 import { Providers } from './Providers.tsx';
 
+const CLIS = [
+  { cli: 'claude', path: 'claudePath', example: 'opus, sonnet' },
+  { cli: 'codex', path: 'codexPath', example: 'gpt-5.2-codex' },
+  { cli: 'gemini', path: 'geminiPath', example: 'gemini-2.5-pro, gemini-2.5-flash' },
+] as const;
+
 export function SettingsPage() {
   const [s, setS] = useState<Settings>({});
   const [envDir, setEnvDir] = useState<string | undefined>();
   const [checks, setChecks] = useState<EnvCheck[] | null>(null);
   const [busy, setBusy] = useState('');
   const [saved, setSaved] = useState(false);
+  // 可选模型输入框里正在打的字（存的是拆开后的列表，原样留着才不会吃掉刚打的逗号）
+  const [modelText, setModelText] = useState<Record<string, string>>({});
 
   useEffect(() => {
     api.getSettings().then(({ env, ...rest }) => { setS(rest); setEnvDir(env.claudeConfigDir); });
@@ -40,8 +48,23 @@ export function SettingsPage() {
     <div className="h-full overflow-y-auto">
       <div className="mx-auto max-w-2xl space-y-6 p-8">
         <h1 className="text-xl font-semibold">设置</h1>
-        {row('claude 命令路径', 'claudePath', 'claude', '留空则从 PATH 里找')}
-        {row('codex 命令路径', 'codexPath', 'codex', '留空则从 PATH 里找')}
+        <div>
+          <b className="font-semibold">订阅（命令行）</b>
+          <p className="mt-1 text-sm text-mute">使用本机已登录的 claude、codex、gemini 命令行。命令路径留空则从 PATH 中查找；可选模型填写后，选择模型时会多出「claude/opus」这样的选项，不填则只使用命令行的默认模型。</p>
+        </div>
+        {CLIS.map((c) => (
+          <div key={c.cli} className="grid grid-cols-2 gap-3">
+            {row(`${c.cli} 命令路径`, c.path, c.cli)}
+            <div>
+              <label className="mb-1.5 block text-sm text-mute">可选模型（逗号分隔）</label>
+              <input aria-label={`${c.cli} 可选模型`} className={field} placeholder={c.example} value={modelText[c.cli] ?? (s.cliModels?.[c.cli] ?? []).join(', ')}
+                onChange={(e) => {
+                  setModelText({ ...modelText, [c.cli]: e.target.value });
+                  setS({ ...s, cliModels: { ...s.cliModels, [c.cli]: e.target.value.split(/[,，\s]+/).map((x) => x.trim()).filter(Boolean) } });
+                }} />
+            </div>
+          </div>
+        ))}
         {/* 输入框里不放系统环境里的值当提示，免得看起来像是预先填好的 */}
         {row('claude 的登录信息目录（CLAUDE_CONFIG_DIR）', 'claudeConfigDir', '通常无需填写',
           s.claudeConfigDir ? '当前使用此处填写的目录。' : envDir ? `未填写，当前使用系统环境变量中的：${envDir}` : '未填写，当前使用 claude 默认的 ~/.claude。')}

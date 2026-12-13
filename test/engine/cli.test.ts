@@ -58,7 +58,7 @@ test('模板不存在、模板写错、角色绑定不对：报错，不留运�
   const bad = gavel(['run', '--template', 'broken', repo, '需求']);
   assert.equal(bad.code, 1);
   assert.match(bad.out, new RegExp(`第 ${line} 行 .*角色 nobody 没有定义`));
-  assert.match(gavel(['templates']).out, /broken {2}有问题 {2}自己的/);
+  assert.match(gavel(['templates']).out, /broken {2}有错误 {2}自定义/);
 
   assert.match(gavel(['run', '--template', 'quick', '--role', 'reviewer=gpt', repo, '需求']).out, /未知的模型 gpt/);
   assert.match(gavel(['run', '--role', 'reviewer', repo, '需求']).out, /--role 的写法/);
@@ -78,7 +78,7 @@ test('gavel templates 列出内置模板；自己的同名模板优先', () => {
   assert.match(out, /default {2}默认五步 {2}内置/);
   assert.match(out, /quick {2}小改动 {2}内置/);
   cpSync(join(BUILTIN_TEMPLATES, 'quick'), join(USER_TEMPLATES, 'quick'), { recursive: true });
-  assert.match(gavel(['templates']).out, /quick {2}小改动 {2}自己的/);
+  assert.match(gavel(['templates']).out, /quick {2}小改动 {2}自定义/);
 });
 
 test('旧版运行：list 里正常显示，resume 能接着跑', () => {

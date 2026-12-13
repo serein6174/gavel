@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { commands } from './agents.ts';
 import { legacyRoles } from './legacy.ts';
-import { registerApiModels, type ApiModel, type ApiProvider } from './models.ts';
+import { registerApiModels, type ApiModel, type ApiProvider, type CliModels } from './models.ts';
 import { HOME } from './store.ts';
 
 // 旧版设置里的「阶段 → 模型」
@@ -12,6 +12,9 @@ export type AgentAssign = Record<string, string>;
 export interface Settings {
   claudePath?: string;
   codexPath?: string;
+  geminiPath?: string;
+  // 命令行代理下面额外可选的模型，比如 { claude: ['opus', 'sonnet'] }
+  cliModels?: CliModels;
   claudeConfigDir?: string;
   // 旧版设置：按固定五阶段选的默认模型，读到时换算成默认模板的角色
   defaultAgents?: AgentAssign;
@@ -47,8 +50,9 @@ export async function saveSettings(s: Settings) {
 export function applySettings(s: Settings) {
   if (s.claudePath) commands.claude = s.claudePath;
   if (s.codexPath) commands.codex = s.codexPath;
+  if (s.geminiPath) commands.gemini = s.geminiPath;
   if (s.claudeConfigDir) process.env.CLAUDE_CONFIG_DIR = s.claudeConfigDir;
-  registerApiModels(s.apiModels, s.apiProviders);
+  registerApiModels(s.apiModels, s.apiProviders, s.cliModels);
 }
 
 export async function rememberRoles(templateId: string, roles: Record<string, string>) {

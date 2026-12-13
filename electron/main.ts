@@ -6,7 +6,7 @@ import { callAgent, killAll } from '../src/agents.ts';
 import type { Answer } from '../src/desk.ts';
 import { docxToHtml, isDocx } from '../src/doc-text.ts';
 import { convertLegacy } from '../src/legacy.ts';
-import { cleanApiModel, cleanProvider, modelInfo, modelNames, providerAliases, type ApiModel, type ApiProvider } from '../src/models.ts';
+import { CLI_NAMES, cleanApiModel, cleanCliModels, cleanProvider, modelInfo, modelNames, providerAliases, type ApiModel, type ApiProvider } from '../src/models.ts';
 import { codePack } from '../src/packs/code/index.ts';
 import { applySettings, loadSettings, rememberRoles, rolesFor, saveSettings, type Settings } from '../src/settings.ts';
 import { setLegacyConverter } from '../src/state.ts';
@@ -144,10 +144,10 @@ ipcMain.handle('settings:get', async () => {
   const { apiModels: _apiModels, ...rest } = await loadSettings();
   return { ...rest, env: { claudeConfigDir: process.env.CLAUDE_CONFIG_DIR } };
 });
-// 设置页只管这三项。其余的（记住的模型选择、允许过的命令、接口模型）各有各的入口，这里不碰，免得用页面上的旧值盖掉
+// 设置页只管这几项。其余的（记住的模型选择、允许过的命令、接口模型）各有各的入口，这里不碰，免得用页面上的旧值盖掉
 ipcMain.handle('settings:save', async (_e, s: Settings) => {
   const now = await loadSettings();
-  await saveSettings({ ...now, claudePath: s.claudePath, codexPath: s.codexPath, claudeConfigDir: s.claudeConfigDir });
+  await saveSettings({ ...now, claudePath: s.claudePath, codexPath: s.codexPath, geminiPath: s.geminiPath, claudeConfigDir: s.claudeConfigDir, cliModels: cleanCliModels(s.cliModels) });
   unlockKeys(await loadSettings());
 });
 
@@ -180,7 +180,7 @@ const providerView = (p: ApiProvider, aliases: string[]): ProviderView => {
 ipcMain.handle('providers:list', async () => {
   const s = await loadSettings();
   const list = s.apiProviders ?? [];
-  const aliases = providerAliases(list, ['claude', 'codex', ...(s.apiModels ?? []).map((m) => m.name)]);
+  const aliases = providerAliases(list, [...CLI_NAMES, ...(s.apiModels ?? []).map((m) => m.name)]);
   return list.map((p) => providerView(p, aliases.get(p)!));
 });
 ipcMain.handle('providers:save', async (_e, input: Partial<ApiProvider>, key?: string, original?: string) => {

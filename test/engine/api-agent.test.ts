@@ -381,7 +381,7 @@ test('接入点：一把密钥下面挂多个模型；重名时前面带上接�
   assert.deepEqual([...providerAliases([a, b]).values()], [['聚合/m1', 'm2'], ['Corp Gateway/m1', 'Corp Gateway/codex']]);
   registerApiModels([], [a, b]);
   try {
-    assert.deepEqual(modelNames(), ['claude', 'codex', '聚合/m1', 'm2', 'Corp Gateway/m1', 'Corp Gateway/codex']);
+    assert.deepEqual(modelNames(), ['claude', 'codex', 'gemini', '聚合/m1', 'm2', 'Corp Gateway/m1', 'Corp Gateway/codex']);
     const m = modelInfo('Corp Gateway/m1')!;
     assert.deepEqual([m.tools, m.vendor, m.api!.model, m.api!.baseUrl, m.api!.keyEnv, m.api!.priceOut], [false, 'openai', 'm1', 'http://10.0.0.1/v1', 'LLM_KEY', 2]);
     assert.equal(modelInfo('m2')!.vendor, '聚合');

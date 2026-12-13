@@ -1,0 +1,69 @@
+// 订阅（命令行）下面可以选模型；gemini 命令行的调用方式。
+import assert from 'node:assert/strict';
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { callAgent, commands } from '../../src/agents.ts';
+import { cleanCliModels, modelInfo, modelNames, registerApiModels } from '../../src/models.ts';
+
+test('命令行下面填了模型：多出「命令行/模型」的选项，厂商不变；写法不对的丢掉', () => {
+  registerApiModels([], [], cleanCliModels({ claude: ['opus', ' sonnet ', 'opus', 'a b'], gemini: ['gemini-2.5-pro'], other: ['x'] }));
+  assert.deepEqual(modelNames(), ['claude', 'claude/opus', 'claude/sonnet', 'codex', 'gemini', 'gemini/gemini-2.5-pro']);
+  assert.deepEqual(modelInfo('claude/opus'), { name: 'claude/opus', vendor: 'anthropic', tools: true, cli: 'claude', model: 'opus' });
+  assert.equal(modelInfo('gemini')!.vendor, 'google');
+  registerApiModels();
+  assert.deepEqual(modelNames(), ['claude', 'codex', 'gemini']);
+});
+
+// 一个冒充 gemini 的脚本：把收到的参数和输入记下来，按 stream-json 的格式回话
+function fakeGemini(lines: object[], exit = 0) {
+  const dir = mkdtempSync(join(tmpdir(), 'gavel-gemini-'));
+  const bin = join(dir, 'gemini');
+  writeFileSync(bin, `#!/usr/bin/env node
+const fs = require('fs');
+fs.writeFileSync(${JSON.stringify(join(dir, 'seen.json'))}, JSON.stringify({ args: process.argv.slice(2), stdin: fs.readFileSync(0, 'utf8') }));
+for (const l of ${JSON.stringify(lines)}) console.log(JSON.stringify(l));
+process.exit(${exit});
+`);
+  chmodSync(bin, 0o755);
+  return { bin, dir, seen: () => JSON.parse(readFileSync(join(dir, 'seen.json'), 'utf8')) };
+}
+
+test('gemini：只读用 default 档、动手用 yolo 档；选的模型、续接的会话都传过去；最终回复不含调工具之前的话', async () => {
+  const saved = { fake: process.env.GAVEL_FAKE_AGENTS, cmd: commands.gemini };
+  delete process.env.GAVEL_FAKE_AGENTS;
+  try {
+    registerApiModels([], [], { gemini: ['pro'] });
+    const g = fakeGemini([
+      { type: 'init', session_id: 's-1', model: 'pro' },
+      { type: 'message', role: 'user', content: '…' },
+      { type: 'message', role: 'assistant', content: '我先看看', delta: true },
+      { type: 'tool_use', tool_name: 'read_file', tool_id: 't1', parameters: { file_path: 'a.md' } },
+      { type: 'tool_result', tool_id: 't1', status: 'success' },
+      { type: 'message', role: 'assistant', content: '{"ok":', delta: true },
+      { type: 'message', role: 'assistant', content: 'true}', delta: true },
+      { type: 'result', status: 'success', stats: {} },
+    ]);
+    commands.gemini = g.bin;
+    const events: string[] = [];
+    const r = await callAgent({ agent: 'gemini/pro', cwd: g.dir, access: 'read', system: '你是复核', prompt: '看一下', schema: { type: 'object' }, onEvent: (k, t) => events.push(`${k}｜${t}`) });
+    assert.deepEqual(r, { text: '{"ok":true}', structured: { ok: true }, sessionId: 's-1' });
+    assert.deepEqual(events, ['text｜我先看看', 'tool｜read_file a.md']);
+    assert.deepEqual(g.seen().args, ['-o', 'stream-json', '--skip-trust', '--approval-mode', 'default', '-m', 'pro']);
+    assert.match(g.seen().stdin, /^你是复核\n\n---\n\n看一下\n\n最终回复只输出一个 JSON 对象/);
+
+    await callAgent({ agent: 'gemini', cwd: g.dir, access: 'write', system: '你是主笔', prompt: '接着改', resume: 's-1' });
+    assert.deepEqual(g.seen().args, ['-o', 'stream-json', '--skip-trust', '--approval-mode', 'yolo', '-r', 's-1']);
+    assert.equal(g.seen().stdin, '接着改', '续接会话时不重复系统提示词');
+
+    commands.gemini = fakeGemini([{ type: 'result', status: 'error', error: { message: 'quota exceeded' } }], 1).bin;
+    await assert.rejects(callAgent({ agent: 'gemini', cwd: g.dir, access: 'none', prompt: 'x' }), /gemini 报错：quota exceeded/);
+    commands.gemini = fakeGemini([], 41).bin;
+    await assert.rejects(callAgent({ agent: 'gemini', cwd: g.dir, access: 'none', prompt: 'x' }), /还没有登录/);
+  } finally {
+    commands.gemini = saved.cmd;
+    if (saved.fake) process.env.GAVEL_FAKE_AGENTS = saved.fake;
+    registerApiModels();
+  }
+});

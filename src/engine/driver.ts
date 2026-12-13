@@ -141,7 +141,7 @@ async function withinBudget(ctx: Ctx, stage: StageSpec): Promise<boolean> {
   const step = run.budgetStep ?? run.budgetUsd;
   const ans = await ask(ctx, stage, {
     title: `已花费 $${run.costUsd.toFixed(2)}，达到预算上限 $${run.budgetUsd.toFixed(2)}`,
-    summary: `下一步是「${stage.name}」。\n花费仅统计 claude 命令行和已填写价格的接口模型，不含 codex 命令行。`,
+    summary: `下一步是「${stage.name}」。\n花费仅统计 claude 命令行和已填写价格的接口模型，不含 codex、gemini 命令行。`,
     artifacts: [],
     actions: [
       { key: 'y', label: `追加 $${step.toFixed(2)}，继续` },

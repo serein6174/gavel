@@ -36,9 +36,9 @@ export async function checkEnv(ping: boolean): Promise<EnvCheck[]> {
         r.ping = res.text.trim().slice(0, 50);
       }
     } catch (e: any) {
-      r.error = (e?.message ?? String(e)).slice(0, 300);
+      r.error = e?.code === 'ENOENT' ? `未找到命令${agent === 'gemini' ? '。不使用 gemini 可忽略；安装：npm install -g @google/gemini-cli' : ''}` : (e?.message ?? String(e)).slice(0, 300);
     }
     return r;
   };
-  return Promise.all([one('claude'), one('codex')]);
+  return Promise.all([one('claude'), one('codex'), one('gemini')]);
 }

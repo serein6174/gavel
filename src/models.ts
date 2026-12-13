@@ -1,4 +1,4 @@
-// 可用的模型：两个命令行代理是内置的，走接口的模型在设置里登记。角色绑定时按名字找。
+// 可用的模型：三个命令行代理是内置的，走接口的模型在设置里登记。角色绑定时按名字找。
 export interface ApiModel {
   // 绑定角色时用的名字
   name: string;
@@ -22,13 +22,34 @@ export interface ModelInfo {
   vendor: string;
   // true：命令行代理，读写仓库、跑命令都是它自己来。false：走接口的模型，这些由 Gavel 替它做
   tools: boolean;
+  // 命令行代理：用哪个命令行，以及让它用哪个模型（不写就是它自己的默认模型）
+  cli?: CliName;
+  model?: string;
   api?: ApiModel;
 }
 
+export const CLI_NAMES = ['claude', 'codex', 'gemini'] as const;
+export type CliName = (typeof CLI_NAMES)[number];
+// 每个命令行代理下面额外可选的模型：选模型时叫「命令行/模型」，比如 claude/opus
+export type CliModels = Partial<Record<CliName, string[]>>;
+
 const BUILTIN: ModelInfo[] = [
-  { name: 'claude', vendor: 'anthropic', tools: true },
-  { name: 'codex', vendor: 'openai', tools: true },
+  { name: 'claude', vendor: 'anthropic', tools: true, cli: 'claude' },
+  { name: 'codex', vendor: 'openai', tools: true, cli: 'codex' },
+  { name: 'gemini', vendor: 'google', tools: true, cli: 'gemini' },
 ];
+
+// 整理设置里填的模型名：去空、去重，只留写法正常的
+export function cleanCliModels(raw: unknown): CliModels {
+  const out: CliModels = {};
+  for (const cli of CLI_NAMES) {
+    const list = (raw as any)?.[cli];
+    if (!Array.isArray(list)) continue;
+    const ids = [...new Set(list.map((x) => String(x).trim()).filter((x) => /^[\w.:\-\[\]]{1,80}$/.test(x)))].slice(0, 20);
+    if (ids.length) out[cli] = ids;
+  }
+  return out;
+}
 
 const models = new Map<string, ModelInfo>(BUILTIN.map((m) => [m.name, m]));
 
@@ -53,9 +74,12 @@ export function providerAliases(providers: ApiProvider[], taken: Iterable<string
 }
 
 // 设置变了就重新登记一遍。list 是老格式（一个模型一条），providers 是接入点
-export function registerApiModels(list: ApiModel[] = [], providers: ApiProvider[] = []) {
+export function registerApiModels(list: ApiModel[] = [], providers: ApiProvider[] = [], cliModels: CliModels = {}) {
   models.clear();
-  for (const m of BUILTIN) models.set(m.name, m);
+  for (const m of BUILTIN) {
+    models.set(m.name, m);
+    for (const id of cleanCliModels(cliModels)[m.cli!] ?? []) models.set(`${m.name}/${id}`, { ...m, name: `${m.name}/${id}`, model: id });
+  }
   for (const m of list) {
     if (!m?.name || models.get(m.name)?.tools) continue;
     models.set(m.name, { name: m.name, vendor: m.vendor ?? m.name, tools: false, api: m });

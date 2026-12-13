@@ -6,11 +6,11 @@ import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { callApi } from './api-agent.ts';
 import { callFake } from './fake-agent.ts';
-import { modelInfo } from './models.ts';
+import { modelInfo, type CliName } from './models.ts';
 import { argsMustBeSingleLine, isWin, killTree, spawnTool } from './platform.ts';
 
-// 两个命令行代理；设置里登记的接口模型也按名字传进来
-export type CliKind = 'claude' | 'codex';
+// 三个命令行代理；设置里登记的接口模型也按名字传进来
+export type CliKind = CliName;
 export type AgentKind = CliKind | (string & {});
 // none：不给工具；read：只读仓库；write：可读写、可执行命令（只在独立工作区里用）
 export type Access = 'none' | 'read' | 'write';
@@ -45,7 +45,7 @@ export interface AgentResult {
 }
 
 // 命令路径可在设置里改（从 Finder 启动的应用找不到 PATH 里的命令）
-export const commands: Record<CliKind, string> = { claude: 'claude', codex: 'codex' };
+export const commands: Record<CliKind, string> = { claude: 'claude', codex: 'codex', gemini: 'gemini' };
 
 const running = new Set<ChildProcess>();
 const aborts = new Set<AbortController>();
@@ -61,9 +61,12 @@ export function killAll() {
 
 export async function callAgent(c: AgentCall): Promise<AgentResult> {
   if (process.env.GAVEL_FAKE_AGENTS) return callFake(c);
-  if (c.agent === 'claude') return callClaude(c);
-  if (c.agent === 'codex') return callCodex(c);
   const m = modelInfo(c.agent);
+  // 命令行代理：「claude/opus」这样的名字是同一个命令行换了模型
+  if (m?.cli) {
+    const call = { ...c, model: c.model ?? m.model };
+    return m.cli === 'claude' ? callClaude(call) : m.cli === 'codex' ? callCodex(call) : callGemini(call);
+  }
   if (!m?.api) throw new Error(`不认识的模型 ${c.agent}。走接口的模型要先在设置文件的 apiModels 里登记`);
   const abort = new AbortController();
   aborts.add(abort);
@@ -94,7 +97,7 @@ function runLines(cmd: string, args: string[], cwd: string, stdin: string, logFi
       }
     });
     p.stderr!.on('data', (d: Buffer) => { stderr += d.toString(); });
-    p.on('error', reject);
+    p.on('error', (e: any) => reject(e?.code === 'ENOENT' ? new Error(`找不到 ${cmd} 命令：请先安装并登录，或在设置中填写它的路径`) : e));
     p.on('close', (code) => {
       running.delete(p);
       if (buf.trim()) onLine(buf.trim());
@@ -179,4 +182,47 @@ async function callCodex(c: AgentCall): Promise<AgentResult> {
   } finally {
     await rm(tmp, { recursive: true, force: true });
   }
+}
+
+// 从回复里取出 JSON：gemini 没有结构化输出，只能在提示词里要求，再从文字里找
+function parseJsonReply(text: string): any {
+  const fenced = /```(?:json)?\s*([\s\S]*?)```/.exec(text)?.[1];
+  for (const t of [text, fenced, text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)]) {
+    if (!t?.trim()) continue;
+    try { return JSON.parse(t); } catch { /* 换下一种取法 */ }
+  }
+  throw new Error(`gemini 输出不是合法 JSON：${short(text, 300)}`);
+}
+
+// 按 gemini 命令行官方文档的无界面用法写的（-o stream-json），没有在装了 gemini 的机器上实测过
+async function callGemini(c: AgentCall): Promise<AgentResult> {
+  // default 档在无界面模式下等于只读：要确认的工具（写文件、跑命令）一律被拒绝。没有「完全不给工具」的开关
+  const args = ['-o', 'stream-json', '--skip-trust', '--approval-mode', c.access === 'write' ? 'yolo' : 'default'];
+  if (c.model) args.push('-m', c.model);
+  if (c.resume) args.push('-r', c.resume);
+  // 系统提示词只能整份替换、不能追加，所以和正文一起给；结构化输出也只能在正文里要求
+  const parts = [c.system && !c.resume ? `${c.system}\n\n---\n\n` : '', c.prompt];
+  if (c.schema) parts.push(`\n\n最终回复只输出一个 JSON 对象，不要任何其他文字，也不要代码块标记。它必须符合这个 JSON Schema：\n${JSON.stringify(c.schema)}`);
+
+  let sessionId = c.resume;
+  let text = '';
+  let done: any;
+  let failure: string | undefined;
+  const { code, stderr } = await runLines(commands.gemini, args, c.cwd, parts.join(''), c.logFile, (line) => {
+    let ev: any;
+    try { ev = JSON.parse(line); } catch { return; }
+    if (ev.type === 'init') sessionId = ev.session_id ?? sessionId;
+    else if (ev.type === 'message' && ev.role === 'assistant') text = ev.delta ? text + (ev.content ?? '') : (ev.content ?? '');
+    else if (ev.type === 'tool_use') {
+      // 调工具之前说的话是过程，不算最终回复
+      if (text.trim()) c.onEvent?.('text', short(text, 300));
+      text = '';
+      const p = ev.parameters ?? {};
+      c.onEvent?.(ev.tool_name === 'run_shell_command' ? 'cmd' : 'tool', ev.tool_name === 'run_shell_command' ? short(p.command, 80) : `${ev.tool_name} ${short(p.file_path ?? p.path ?? p.pattern ?? p, 80)}`);
+    } else if (ev.type === 'error' && ev.severity === 'error') failure = short(ev.message, 500);
+    else if (ev.type === 'result') done = ev;
+  });
+  if (done?.status === 'error') throw new Error(`gemini 报错：${short(done.error?.message ?? failure ?? '', 500)}`);
+  if (!done) throw new Error(code === 41 ? 'gemini 还没有登录：请先在终端里运行一次 gemini 并完成登录' : `gemini 异常退出（${code}）：${short(failure ?? stderr, 500)}`);
+  return { text, structured: c.schema ? parseJsonReply(text) : undefined, sessionId };
 }
