@@ -49,7 +49,7 @@ test('gemini：只读用 default 档、动手用 yolo 档；选的模型、续�
     commands.gemini = g.bin;
     const events: string[] = [];
     const r = await callAgent({ agent: 'gemini/pro', cwd: g.dir, access: 'read', system: '你是复核', prompt: '看一下', schema: { type: 'object' }, onEvent: (k, t) => events.push(`${k}｜${t}`) });
-    assert.deepEqual(r, { text: '{"ok":true}', structured: { ok: true }, sessionId: 's-1' });
+    assert.deepEqual(r, { text: '{"ok":true}', structured: { ok: true }, sessionId: 's-1', reportedModel: 'pro' });
     assert.deepEqual(events, ['text｜我先看看', 'tool｜read_file a.md']);
     assert.deepEqual(g.seen().args, ['-o', 'stream-json', '--skip-trust', '--approval-mode', 'default', '-m', 'pro']);
     assert.match(g.seen().stdin, /^你是复核\n\n---\n\n看一下\n\n最终回复只输出一个 JSON 对象/);

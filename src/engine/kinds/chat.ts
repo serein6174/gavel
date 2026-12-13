@@ -32,10 +32,12 @@ export const chat: KindHandler = {
     else if (node.data.opening !== undefined && node.data.opening !== opening) msg = `前面的内容有更新，请以这一份为准：\n\n${opening}`;
     else desk.notice(run, 'info', '（继续之前的对话）');
     node.data.opening = opening;
-    if (msg) await log('我', msg);
     for (;;) {
       if (msg) {
-        const r = await agent(ctx, stage, a, 'chat', stage.role!, { access, system: await context(), prompt: msg, resume: node.session });
+        // 先取已有的记录再记下这句：没有会话时记录放进系统提示，这句本身作为正文，不能重复
+        const system = await context();
+        await log('我', msg);
+        const r = await agent(ctx, stage, a, 'chat', stage.role!, { access, system, prompt: msg, resume: node.session });
         node.session = r.sessionId;
         await save(ctx);
         await log('模型', r.text);
@@ -44,7 +46,6 @@ export const chat: KindHandler = {
       msg = await desk.chatInput(run);
       if (msg === null) break;
       if (!msg.trim()) { msg = undefined; continue; }
-      await log('我', msg);
     }
 
     const r = await agent(ctx, stage, a, 'finalize', stage.role!, {
