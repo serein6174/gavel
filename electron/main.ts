@@ -19,6 +19,7 @@ import { HOME } from '../src/store.ts';
 import { listTemplates, loadTemplate, templateDir } from '../src/template/load.ts';
 import { checkTemplateText, copyTemplate, deleteTemplate, readTemplateText, saveTemplate } from '../src/template/manage.ts';
 import { generateTemplate } from '../src/template/generate.ts';
+import { BUNDLE_EXT, exportBundle, importBundle, previewBundle } from '../src/template/bundle.ts';
 import { checkBindings, resolveRoles } from '../src/template/validate.ts';
 import { repoRoot } from '../src/git.ts';
 import { addTodo, listTodos, removeTodo, updateTodo } from '../src/todos.ts';
@@ -93,6 +94,22 @@ ipcMain.handle('templates:read', (_e, id: string) => readTemplateText(id));
 ipcMain.handle('templates:checkText', (_e, id: string | null, text: string) => checkTemplateText(id, text, codePack));
 ipcMain.handle('templates:save', (_e, id: string, text: string) => saveTemplate(id, text, codePack));
 ipcMain.handle('templates:copy', (_e, fromId: string, newId: string) => copyTemplate(fromId, newId));
+// 导出：存成一个 .gavel-flow 文件；返回存到了哪（取消返回 null）
+ipcMain.handle('templates:export', async (_e, id: string) => {
+  const name = (await listTemplates(codePack)).find((t) => t.id === id)?.name ?? id;
+  const r = await dialog.showSaveDialog(win!, { title: '导出流程', defaultPath: `${name}${BUNDLE_EXT}`, filters: [{ name: 'Gavel 流程', extensions: [BUNDLE_EXT.slice(1)] }] });
+  if (r.canceled || !r.filePath) return null;
+  await writeFile(r.filePath, await exportBundle(id, `gavel ${app.getVersion()}`));
+  return r.filePath;
+});
+// 导入第一步：选文件、读出来给人看；第二步确认后才写进自己的模板
+ipcMain.handle('templates:importPick', async () => {
+  const r = await dialog.showOpenDialog(win!, { title: '导入流程', properties: ['openFile'], filters: [{ name: 'Gavel 流程', extensions: [BUNDLE_EXT.slice(1)] }] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  const text = await readFile(r.filePaths[0], 'utf8');
+  return { text, preview: await previewBundle(text, codePack) };
+});
+ipcMain.handle('templates:import', (_e, text: string, id: string, overwrite?: boolean) => importBundle(text, id, codePack, overwrite));
 // 一句话生成流程：baseId 给了就在那份模板的基础上改
 ipcMain.handle('templates:generate', async (_e, request: string, model: string, baseId?: string) =>
   generateTemplate({ request, model, base: baseId ? await readTemplateText(baseId) : undefined }, codePack));

@@ -137,6 +137,11 @@ export interface GavelApi {
   copyTemplate(fromId: string, newId: string): Promise<void>;
   // 一句话生成流程：模型照着写法参考写，写错了自己改（最多 3 次）；baseId 给了就在那份模板的基础上改
   generateTemplate(request: string, model: string, baseId?: string): Promise<{ text: string; check: CheckResult; tries: number }>;
+  // 导出成 .gavel-flow 文件（会弹出另存为），返回存到了哪；取消返回 null
+  exportTemplate(id: string): Promise<string | null>;
+  // 导入：先选文件、看预览（会执行的命令、提示词、流程图），确认后再写进自己的模板
+  pickImport(): Promise<{ text: string; preview: import('./template/bundle.ts').BundlePreview } | null>;
+  importTemplate(text: string, id: string, overwrite?: boolean): Promise<void>;
   deleteTemplate(id: string): Promise<void>;
   // 检查角色选的模型是否满足模板的约束：errors 不能开始，warnings 只是提醒
   checkRoles(templateId: string, roles: Record<string, string>): Promise<{ errors: string[]; warnings: string[] }>;

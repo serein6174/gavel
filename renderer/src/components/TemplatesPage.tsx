@@ -32,6 +32,8 @@ export function TemplatesPage() {
   const [creating, setCreating] = useState<{ id: string } | null>(null);
   const [gen, setGen] = useState<{ request: string; model: string; useBase: boolean; busy: boolean; note: string } | null>(null);
   const [models, setModels] = useState<Awaited<ReturnType<typeof api.listModels>>>([]);
+  // 正在导入的流程：先看预览，确认后才写进自己的模板
+  const [importing, setImporting] = useState<{ text: string; preview: NonNullable<Awaited<ReturnType<typeof api.pickImport>>>['preview']; id: string; overwrite: boolean; error: string } | null>(null);
   useEffect(() => { api.listModels().then((m) => setModels(m.filter((x) => x.available !== false)), () => {}); }, []);
 
   const reload = () => api.listTemplates().then(setList);
@@ -67,6 +69,30 @@ export function TemplatesPage() {
       return;
     }
     try { await api.saveTemplate(id, text); setSaved(text); setMessage('已保存'); await reload(); } catch (e) { setMessage(clean(e)); }
+  };
+  const exportIt = async () => {
+    try { const to = await api.exportTemplate(id); if (to) setMessage(`已导出到 ${to}`); } catch (e) { setMessage(clean(e)); }
+  };
+  const pickImport = async () => {
+    try {
+      const r = await api.pickImport();
+      if (!r) return;
+      // 编号撞了就换一个，免得一不小心盖掉
+      let to = r.preview.id;
+      for (let n = 2; list.some((t) => t.id === to); n++) to = `${r.preview.id}-${n}`;
+      setImporting({ ...r, id: to, overwrite: false, error: '' });
+    } catch (e) { setMessage(clean(e)); }
+  };
+  const doImport = async () => {
+    if (!importing) return;
+    try {
+      await api.importTemplate(importing.text, importing.id.trim(), importing.overwrite);
+      const to = importing.id.trim();
+      setImporting(null);
+      await reload();
+      if (to === id) open(to); else setId(to);
+      setMessage('已导入');
+    } catch (e) { setImporting({ ...importing, error: clean(e) }); }
   };
   // 一句话生成：结果放进编辑器，当作一份还没保存的新流程
   const generate = async () => {
@@ -104,7 +130,10 @@ export function TemplatesPage() {
   return (
     <div className="flex h-full">
       <div className="w-56 shrink-0 overflow-y-auto border-r border-line p-2">
-        <div className="px-2 py-1.5 text-xs text-mute">流程模板</div>
+        <div className="flex items-center px-2 py-1.5 text-xs text-mute">
+          <span className="flex-1">流程模板</span>
+          <button className="hover:text-ink" title="导入别人发给你的 .gavel-flow 文件" onClick={pickImport}>导入</button>
+        </div>
         {list.map((t) => (
           <button key={t.id} onClick={() => { if (!dirty || confirm('有未保存的修改，确定放弃？')) { if (t.id === id) open(t.id); else setId(t.id); } }}
             className={`w-full rounded-md px-3 py-2 text-left text-sm ${t.id === id && !creating ? 'bg-panel2' : 'hover:bg-panel2'}`}>
@@ -124,6 +153,7 @@ export function TemplatesPage() {
             <p className="truncate text-xs text-mute">{creating ? '生成的新流程，起一个编号后保存' : builtin ? '内置模板不可直接修改，复制后即可按需调整。' : (check?.ok ? check.description : current?.description) ?? ''}</p>
           </div>
           {message && <span className="shrink-0 text-xs text-mute">{message}</span>}
+          {!creating && <button className={`${btn} border border-line hover:border-accent-dim`} title="存成一个 .gavel-flow 文件，发给别人用" onClick={exportIt}>导出</button>}
           {!gen && <button className={`${btn} border border-line hover:border-accent-dim`} onClick={() => setGen({ request: '', model: models[0]?.name ?? '', useBase: false, busy: false, note: '' })}>一句话生成</button>}
           {creating ? (
             <span className="flex shrink-0 items-center gap-2">
@@ -145,6 +175,50 @@ export function TemplatesPage() {
           {!builtin && !creating && <button className={`${btn} border border-bad/50 text-bad hover:bg-bad/10`} onClick={remove}>删除</button>}
           {!builtin && !creating && <button className={`${btn} bg-accent font-medium text-bg hover:brightness-110`} disabled={!dirty || issues.length > 0} onClick={save}>保存</button>}
         </div>
+
+        {importing && (() => {
+          const p = importing.preview;
+          const ok = p.check.ok ? p.check : null;
+          const taken = list.some((t) => t.id === importing.id.trim());
+          return (
+            <div data-import className="max-h-[60%] shrink-0 space-y-2.5 overflow-y-auto border-b border-line bg-panel px-5 py-3 text-sm">
+              <div className="font-semibold">导入流程：{ok?.name ?? p.id}</div>
+              {ok ? (
+                <>
+                  {ok.description && <p className="text-xs text-mute">{ok.description}</p>}
+                  <Flow outline={ok.outline} />
+                  <div className={`rounded-md border px-3 py-2 text-xs ${ok.commands.length ? 'border-warn/50 bg-warn/10' : 'border-line'}`}>
+                    {ok.commands.length ? (
+                      <>
+                        <div className="mb-1 font-medium text-warn">会在你电脑上执行的命令（运行时第一次执行前还会再问你）：</div>
+                        {ok.commands.map((x, i) => <div key={i} className="font-mono">[{x.stage}] {x.command}</div>)}
+                      </>
+                    ) : <span className="text-mute">这个流程不会执行任何命令。</span>}
+                  </div>
+                  <div className="text-xs text-mute">角色：{ok.roles.map((r) => `${r.label}（默认 ${r.model || '不启用'}）`).join('、')}。这台电脑上没有的模型，新建运行时会换成能用的。</div>
+                  <div className="text-xs text-mute">包含的文件：{p.files.join('、')}</div>
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <label className="flex items-center gap-1.5 text-mute">存成编号
+                      <input aria-label="导入后的编号" className="w-36 rounded-md border border-line bg-bg px-2 py-1 font-mono text-sm text-ink outline-none focus:border-accent-dim" value={importing.id}
+                        onChange={(e) => setImporting({ ...importing, id: e.target.value, error: '' })} />
+                    </label>
+                    {taken && <label className="flex items-center gap-1.5 text-warn"><input type="checkbox" checked={importing.overwrite} onChange={(e) => setImporting({ ...importing, overwrite: e.target.checked })} />已有这个编号，覆盖它</label>}
+                    <span className="flex-1" />
+                    <button className={`${btn} bg-accent font-medium text-bg hover:brightness-110`} disabled={!importing.id.trim() || (taken && !importing.overwrite)} onClick={doImport}>导入</button>
+                    <button className={`${btn} text-mute hover:text-ink`} onClick={() => setImporting(null)}>取消</button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <p className="text-xs text-bad">这份流程有问题，不能导入：</p>
+                  {!p.check.ok && p.check.issues.map((x, i) => <div key={i} className="text-xs text-bad">{x.line ? `第 ${x.line} 行　` : ''}{x.message}</div>)}
+                  <button className={`${btn} text-mute hover:text-ink`} onClick={() => setImporting(null)}>关闭</button>
+                </>
+              )}
+              {importing.error && <p className="whitespace-pre-wrap text-xs text-bad">{importing.error}</p>}
+            </div>
+          );
+        })()}
 
         {gen && (
           <div className="shrink-0 space-y-2 border-b border-line bg-panel px-5 py-3">

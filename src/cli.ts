@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { spawn } from 'node:child_process';
 import { existsSync, statSync } from 'node:fs';
+import { readFile, writeFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import { callAgent, killAll } from './agents.ts';
 import { createRun, drive } from './engine/driver.ts';
@@ -15,6 +16,7 @@ import { fillRoles, listModelChoices } from '../electron/model-choice.ts';
 import { costLine, listRuns, loadRun, setLegacyConverter, unpricedNote, type RunV2 } from './state.ts';
 import { HOME, runDir } from './store.ts';
 import { listTemplates, loadTemplate, templateDir } from './template/load.ts';
+import { BUNDLE_EXT, exportBundle, importBundle, previewBundle } from './template/bundle.ts';
 import { order } from './template/validate.ts';
 import { NeedsHuman, TerminalDesk } from './terminal-desk.ts';
 import { addTodo, listTodos, removeTodo, updateTodo, type Todo } from './todos.ts';
@@ -32,6 +34,8 @@ const USAGE = `用法：
   gavel todo list | run <编号> | rm <编号>
   gavel templates                     列出流程模板
   gavel template check <目录>         检查一份流程模板
+  gavel template export <编号> [文件]  导出成 .gavel-flow 文件，发给别人用
+  gavel template import <文件>        导入别人的流程（先列出会执行的命令，确认后才导入；--id 改编号，--force 覆盖）
   gavel models [test <模型>]          可用的模型；test 实际调用一次
   gavel usage                         订阅额度
   gavel doctor                        检查环境：命令行装没装、沙箱、接口密钥
@@ -407,7 +411,30 @@ async function cmdTemplates() {
   }
 }
 
-async function cmdTemplate(sub: string | undefined, dir: string | undefined) {
+async function cmdTemplate(sub: string | undefined, dir: string | undefined, rest: string[] = []) {
+  if (sub === 'export' && dir) {
+    const file = resolve(rest[0] ?? `${dir}${BUNDLE_EXT}`);
+    await writeFile(file, await exportBundle(dir));
+    console.log(c.green(`已导出：${file}`));
+    return;
+  }
+  if (sub === 'import' && dir) {
+    const text = await readFile(resolve(dir), 'utf8');
+    const p = await previewBundle(text, codePack);
+    const i = rest.indexOf('--id');
+    const id = i >= 0 ? rest[i + 1] ?? '' : p.id;
+    if (!p.check.ok) throw new Error(`这份流程有问题，不能导入：\n${p.check.issues.map((x) => `  ${x.line ? `第 ${x.line} 行 ` : ''}${x.message}`).join('\n')}`);
+    console.log(`${c.bold(p.check.name)}　${c.dim(p.check.description ?? '')}`);
+    console.log(`步骤：${p.check.outline.flatMap((n) => (n.type === 'loop' ? n.children : [n])).map((n) => n.name).join(' → ')}`);
+    console.log(`角色：${p.check.roles.map((r) => `${r.label}（默认 ${r.model || '不启用'}）`).join('、')}`);
+    console.log(`文件：${p.files.join('、')}`);
+    console.log(p.check.commands.length ? c.yellow(`会在你电脑上执行的命令：\n${p.check.commands.map((x) => `  [${x.stage}] ${x.command}`).join('\n')}`) : c.dim('不会执行任何命令'));
+    const force = rest.includes('--force');
+    if (tty && !rest.includes('-y') && (await select(`导入为 ${id}？`, [{ key: 'y', label: '导入' }, { key: 'n', label: '取消' }])) !== 'y') return;
+    await importBundle(text, id, codePack, force);
+    console.log(c.green(`已导入为 ${id}`));
+    return;
+  }
   if (sub !== 'check' || !dir) throw new Error(USAGE);
   const t = await loadTemplate(resolve(dir), codePack);
   console.log(c.green(`通过：${t.name}（${order(t).map((s) => s.name).join(' → ')}）`));
@@ -433,7 +460,7 @@ try {
   else if (cmd === 'ask') await cmdAsk(rest);
   else if (cmd === 'todo') code = await cmdTodo(rest[0], rest.slice(1));
   else if (cmd === 'templates') await cmdTemplates();
-  else if (cmd === 'template') await cmdTemplate(rest[0], rest[1]);
+  else if (cmd === 'template') await cmdTemplate(rest[0], rest[1], rest.slice(2));
   else if (cmd === 'models') await cmdModels(rest);
   else if (cmd === 'usage') await cmdUsage(rest);
   else if (cmd === 'doctor') await cmdDoctor();
