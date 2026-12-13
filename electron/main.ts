@@ -18,6 +18,7 @@ import { setLegacyConverter } from '../src/state.ts';
 import { HOME } from '../src/store.ts';
 import { listTemplates, loadTemplate, templateDir } from '../src/template/load.ts';
 import { checkTemplateText, copyTemplate, deleteTemplate, readTemplateText, saveTemplate } from '../src/template/manage.ts';
+import { generateTemplate } from '../src/template/generate.ts';
 import { checkBindings, resolveRoles } from '../src/template/validate.ts';
 import { repoRoot } from '../src/git.ts';
 import { addTodo, listTodos, removeTodo, updateTodo } from '../src/todos.ts';
@@ -92,6 +93,9 @@ ipcMain.handle('templates:read', (_e, id: string) => readTemplateText(id));
 ipcMain.handle('templates:checkText', (_e, id: string | null, text: string) => checkTemplateText(id, text, codePack));
 ipcMain.handle('templates:save', (_e, id: string, text: string) => saveTemplate(id, text, codePack));
 ipcMain.handle('templates:copy', (_e, fromId: string, newId: string) => copyTemplate(fromId, newId));
+// 一句话生成流程：baseId 给了就在那份模板的基础上改
+ipcMain.handle('templates:generate', async (_e, request: string, model: string, baseId?: string) =>
+  generateTemplate({ request, model, base: baseId ? await readTemplateText(baseId) : undefined }, codePack));
 ipcMain.handle('templates:delete', (_e, id: string) => deleteTemplate(id));
 ipcMain.handle('templates:check', async (_e, templateId: string, roles: Record<string, string>) => {
   const dir = templateDir(templateId);

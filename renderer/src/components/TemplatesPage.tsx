@@ -1,4 +1,5 @@
 // 流程模板：左边列表，右边上面是流程图、下面是模板文本。边改边检查；自带的只读，要改先复制一份。
+// 也可以用一句话描述想要的流程，让模型写出来，再在这里检查、修改、保存。
 import { useEffect, useRef, useState } from 'react';
 import CodeMirror from '@uiw/react-codemirror';
 import { EditorView } from '@codemirror/view';
@@ -27,32 +28,61 @@ export function TemplatesPage() {
   const [copyTo, setCopyTo] = useState<string | null>(null);
   const [message, setMessage] = useState('');
   const view = useRef<EditorView | null>(null);
+  // 生成出来、还没保存的新流程：存的时候要起一个编号
+  const [creating, setCreating] = useState<{ id: string } | null>(null);
+  const [gen, setGen] = useState<{ request: string; model: string; useBase: boolean; busy: boolean; note: string } | null>(null);
+  const [models, setModels] = useState<Awaited<ReturnType<typeof api.listModels>>>([]);
+  useEffect(() => { api.listModels().then((m) => setModels(m.filter((x) => x.available !== false)), () => {}); }, []);
 
   const reload = () => api.listTemplates().then(setList);
   useEffect(() => { reload(); }, []);
-  useEffect(() => {
+  const open = (tid: string) => {
+    setCreating(null);
     setCopyTo(null);
     setMessage('');
     setOutline(null);
-    api.readTemplate(id).then((t) => { setSaved(t); setText(t); }, (e) => setMessage(clean(e)));
-  }, [id]);
+    api.readTemplate(tid).then((t) => { setSaved(t); setText(t); }, (e) => setMessage(clean(e)));
+  };
+  useEffect(() => { open(id); }, [id]);
   // 停手 300 毫秒后检查一次
   useEffect(() => {
     if (!text) return;
     let live = true;
     const timer = setTimeout(() => {
-      api.checkTemplate(id, text).then((r) => { if (!live) return; setCheck(r); if (r.ok) setOutline(r); }, (e) => live && setMessage(clean(e)));
+      api.checkTemplate(creating ? null : id, text).then((r) => { if (!live) return; setCheck(r); if (r.ok) setOutline(r); }, (e) => live && setMessage(clean(e)));
     }, 300);
     return () => { live = false; clearTimeout(timer); };
-  }, [id, text]);
+  }, [id, text, !!creating]);
 
   const current = list.find((t) => t.id === id);
-  const builtin = current?.builtin ?? true;
+  const builtin = creating ? false : current?.builtin ?? true;
   const dirty = text !== saved;
   const issues = check && !check.ok ? check.issues : [];
 
   const save = async () => {
+    if (creating) {
+      const to = creating.id.trim();
+      if (list.some((t) => t.id === to) && !confirm(`已有编号为 ${to} 的模板，覆盖它？`)) return;
+      try { await api.saveTemplate(to, text); await reload(); setCreating(null); if (to === id) open(to); else setId(to); setMessage('已保存'); } catch (e) { setMessage(clean(e)); }
+      return;
+    }
     try { await api.saveTemplate(id, text); setSaved(text); setMessage('已保存'); await reload(); } catch (e) { setMessage(clean(e)); }
+  };
+  // 一句话生成：结果放进编辑器，当作一份还没保存的新流程
+  const generate = async () => {
+    if (!gen?.request.trim() || !gen.model) return;
+    setGen({ ...gen, busy: true, note: '' });
+    try {
+      const r = await api.generateTemplate(gen.request, gen.model, gen.useBase ? id : undefined);
+      setCreating({ id: gen.useBase && !builtin ? id : 'my-flow' });
+      setSaved('');
+      setText(r.text);
+      setCheck(r.check);
+      if (r.check.ok) setOutline(r.check);
+      setGen({ ...gen, busy: false, note: r.check.ok ? `已生成，检查通过${r.tries > 1 ? `（模型自己改了 ${r.tries - 1} 次）` : ''}。确认流程图没问题后起个编号保存。` : `已生成，但还有 ${r.check.issues.length} 个问题没改好，可以手动修改或换个说法重新生成。` });
+    } catch (e) {
+      setGen({ ...gen, busy: false, note: clean(e) });
+    }
   };
   const copy = async () => {
     const to = (copyTo ?? '').trim();
@@ -76,8 +106,8 @@ export function TemplatesPage() {
       <div className="w-56 shrink-0 overflow-y-auto border-r border-line p-2">
         <div className="px-2 py-1.5 text-xs text-mute">流程模板</div>
         {list.map((t) => (
-          <button key={t.id} onClick={() => { if (!dirty || confirm('有未保存的修改，确定放弃？')) setId(t.id); }}
-            className={`w-full rounded-md px-3 py-2 text-left text-sm ${t.id === id ? 'bg-panel2' : 'hover:bg-panel2'}`}>
+          <button key={t.id} onClick={() => { if (!dirty || confirm('有未保存的修改，确定放弃？')) { if (t.id === id) open(t.id); else setId(t.id); } }}
+            className={`w-full rounded-md px-3 py-2 text-left text-sm ${t.id === id && !creating ? 'bg-panel2' : 'hover:bg-panel2'}`}>
             <div className="flex items-center gap-2">
               <span className="truncate font-medium">{t.name}</span>
               {t.error && <span className="shrink-0 text-xs text-bad">有错误</span>}
@@ -90,11 +120,19 @@ export function TemplatesPage() {
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex items-center gap-3 border-b border-line px-5 py-3">
           <div className="min-w-0 flex-1">
-            <h1 className="truncate font-semibold">{(check?.ok ? check.name : current?.name) ?? id}{dirty && <span className="ml-2 text-xs font-normal text-warn">未保存</span>}</h1>
-            <p className="truncate text-xs text-mute">{builtin ? '内置模板不可直接修改，复制后即可按需调整。' : (check?.ok ? check.description : current?.description) ?? ''}</p>
+            <h1 className="truncate font-semibold">{(check?.ok ? check.name : creating ? '新流程' : current?.name) ?? id}{dirty && <span className="ml-2 text-xs font-normal text-warn">未保存</span>}</h1>
+            <p className="truncate text-xs text-mute">{creating ? '生成的新流程，起一个编号后保存' : builtin ? '内置模板不可直接修改，复制后即可按需调整。' : (check?.ok ? check.description : current?.description) ?? ''}</p>
           </div>
           {message && <span className="shrink-0 text-xs text-mute">{message}</span>}
-          {copyTo === null ? (
+          {!gen && <button className={`${btn} border border-line hover:border-accent-dim`} onClick={() => setGen({ request: '', model: models[0]?.name ?? '', useBase: false, busy: false, note: '' })}>一句话生成</button>}
+          {creating ? (
+            <span className="flex shrink-0 items-center gap-2">
+              <input aria-label="新流程的编号" placeholder="编号，如 my-flow" className="w-36 rounded-md border border-line bg-bg px-2 py-1 font-mono text-sm outline-none focus:border-accent-dim" value={creating.id}
+                onChange={(e) => setCreating({ id: e.target.value })} />
+              <button className={`${btn} bg-accent font-medium text-bg hover:brightness-110`} disabled={issues.length > 0 || !creating.id.trim()} onClick={save}>保存为新流程</button>
+              <button className={`${btn} text-mute`} onClick={() => { if (confirm('丢掉生成的流程？')) open(id); }}>丢掉</button>
+            </span>
+          ) : copyTo === null ? (
             <button className={`${btn} border border-line hover:border-accent-dim`} onClick={() => setCopyTo(`${id}-2`)}>创建副本</button>
           ) : (
             <span className="flex shrink-0 items-center gap-2">
@@ -104,9 +142,30 @@ export function TemplatesPage() {
               <button className={`${btn} text-mute`} onClick={() => setCopyTo(null)}>取消</button>
             </span>
           )}
-          {!builtin && <button className={`${btn} border border-bad/50 text-bad hover:bg-bad/10`} onClick={remove}>删除</button>}
-          {!builtin && <button className={`${btn} bg-accent font-medium text-bg hover:brightness-110`} disabled={!dirty || issues.length > 0} onClick={save}>保存</button>}
+          {!builtin && !creating && <button className={`${btn} border border-bad/50 text-bad hover:bg-bad/10`} onClick={remove}>删除</button>}
+          {!builtin && !creating && <button className={`${btn} bg-accent font-medium text-bg hover:brightness-110`} disabled={!dirty || issues.length > 0} onClick={save}>保存</button>}
         </div>
+
+        {gen && (
+          <div className="shrink-0 space-y-2 border-b border-line bg-panel px-5 py-3">
+            <textarea aria-label="描述想要的流程" rows={3} className="block w-full resize-none rounded-md border border-line bg-bg px-3 py-2 text-sm outline-none focus:border-accent-dim"
+              placeholder="用一句话说想要什么样的流程，比如：先让两个模型各写一份方案，我选一份，然后主笔写代码，跑 npm test，通过后换一个模型复核，最后合并"
+              value={gen.request} onChange={(e) => setGen({ ...gen, request: e.target.value })} />
+            <div className="flex flex-wrap items-center gap-3 text-xs text-mute">
+              <label className="flex items-center gap-1.5">用哪个模型写
+                <select aria-label="生成用的模型" className="rounded-md border border-line bg-bg px-2 py-1 text-[13px] text-ink" value={gen.model} onChange={(e) => setGen({ ...gen, model: e.target.value })}>
+                  {models.map((m) => <option key={m.name} value={m.name}>{m.label ?? m.name}</option>)}
+                </select>
+              </label>
+              <label className="flex items-center gap-1.5"><input type="checkbox" checked={gen.useBase} onChange={(e) => setGen({ ...gen, useBase: e.target.checked })} />在「{current?.name ?? id}」的基础上改</label>
+              <span className="flex-1" />
+              <button className={`${btn} bg-accent font-medium text-bg hover:brightness-110`} disabled={gen.busy || !gen.request.trim() || !gen.model} onClick={generate}>{gen.busy ? '生成中…' : '生成'}</button>
+              <button className={`${btn} text-mute hover:text-ink`} disabled={gen.busy} onClick={() => setGen(null)}>收起</button>
+            </div>
+            {!models.length && <p className="text-xs text-bad">这台电脑上还没有能用的模型，先在「设置」里接入。</p>}
+            {gen.note && <p className="text-xs text-mute">{gen.note}</p>}
+          </div>
+        )}
 
         <div className="shrink-0 border-b border-line">
           {outline ? <Flow outline={outline.outline} className="px-5 pt-4" /> : <div className="p-4 text-sm text-mute">{issues.length ? '模板有错误，修正后将在此显示流程图。' : '加载中…'}</div>}

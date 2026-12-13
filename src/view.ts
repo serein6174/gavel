@@ -135,6 +135,8 @@ export interface GavelApi {
   checkTemplate(id: string | null, text: string): Promise<CheckResult>;
   saveTemplate(id: string, text: string): Promise<void>;
   copyTemplate(fromId: string, newId: string): Promise<void>;
+  // 一句话生成流程：模型照着写法参考写，写错了自己改（最多 3 次）；baseId 给了就在那份模板的基础上改
+  generateTemplate(request: string, model: string, baseId?: string): Promise<{ text: string; check: CheckResult; tries: number }>;
   deleteTemplate(id: string): Promise<void>;
   // 检查角色选的模型是否满足模板的约束：errors 不能开始，warnings 只是提醒
   checkRoles(templateId: string, roles: Record<string, string>): Promise<{ errors: string[]; warnings: string[] }>;

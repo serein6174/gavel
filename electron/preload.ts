@@ -8,6 +8,7 @@ const api: GavelApi = {
   checkTemplate: (id, text) => ipcRenderer.invoke('templates:checkText', id, text),
   saveTemplate: (id, text) => ipcRenderer.invoke('templates:save', id, text),
   copyTemplate: (fromId, newId) => ipcRenderer.invoke('templates:copy', fromId, newId),
+  generateTemplate: (request, model, baseId) => ipcRenderer.invoke('templates:generate', request, model, baseId),
   deleteTemplate: (id) => ipcRenderer.invoke('templates:delete', id),
   checkRoles: (templateId, roles) => ipcRenderer.invoke('templates:check', templateId, roles),
   newRun: (repo, request, templateId, roles, opts) => ipcRenderer.invoke('runs:new', repo, request, templateId, roles, opts),
