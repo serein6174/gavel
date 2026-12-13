@@ -11,6 +11,7 @@ import { codePack } from './packs/code/index.ts';
 import { quotas } from './quota.ts';
 import { sandboxAvailable } from './sandbox.ts';
 import { applySettings, loadSettings, rememberRoles, rolesFor } from './settings.ts';
+import { fillRoles, listModelChoices } from '../electron/model-choice.ts';
 import { costLine, listRuns, loadRun, setLegacyConverter, unpricedNote, type RunV2 } from './state.ts';
 import { HOME, runDir } from './store.ts';
 import { listTemplates, loadTemplate, templateDir } from './template/load.ts';
@@ -139,27 +140,39 @@ async function cmdRun(args: string[], todo?: Todo, legacyPath = false): Promise<
     }
   }
   // 上次记住的模型选择里，模板现在已经没有的角色不带上
-  const spec = tdir ? (await loadTemplate(tdir, codePack)).roles : {};
+  const tpl = tdir ? await loadTemplate(tdir, codePack) : undefined;
+  const spec = tpl?.roles ?? {};
   const known = Object.keys(spec);
   const remembered = Object.fromEntries(Object.entries(rolesFor(await loadSettings(), template)).filter(([k]) => known.includes(k)));
   // -m 里的角色可以写中文名
   const given = Object.fromEntries(Object.entries(f.roles).map(([k, v]) => [known.find((id) => id === k || spec[id].label === k) ?? k, v]));
-  const roles: Record<string, string> = { ...Object.fromEntries(known.map((k) => [k, spec[k].default])), ...remembered, ...given };
+  let roles: Record<string, string> = { ...Object.fromEntries(known.map((k) => [k, spec[k].default])), ...remembered, ...given };
+  // 默认的模型在这台机器上用不了（没装 claude、没有密钥……）就换成能用的；-m 指定的不动
+  const choices = await listModelChoices();
+  if (tpl) {
+    const filled = await fillRoles(tpl, roles, Object.keys(given), choices);
+    roles = filled.roles;
+    for (const x of filled.replaced) console.log(c.yellow(`${spec[x.role]?.label ?? x.role}：${x.from} 在这台机器上用不了，换成 ${x.to}`));
+    if (!choices.some((m) => m.available)) console.log(c.yellow('这台机器上还没有能用的模型：装好并登录 claude、codex、gemini 之一，或在桌面版添加 API 服务商（命令行要用，把密钥放进环境变量）。'));
+  }
 
   // 没在参数里指定模型：把现在的选择摆出来，可以改
   if (interactive && !Object.keys(f.roles).length && known.length) {
+    let changed = false;
     for (;;) {
       const show = known.map((k) => `${spec[k].label ?? k} ${c.teal(roles[k] || '不启用')}`).join(c.dim(' · '));
       const k = await select(`模型　${show}`, [{ key: 'y', label: '开始' }, { key: 'm', label: '修改模型' }, { key: 'x', label: '取消' }]);
       if (k === 'x') return 130;
       if (k === 'y') break;
       const role = await select('改哪个角色？', known.map((id) => ({ key: id, label: `${spec[id].label ?? id}　${c.dim(roles[id] || '不启用')}` })));
-      roles[role] = await select(`${spec[role].label ?? role} 用哪个模型？`, [...(spec[role].optional ? [{ key: '', label: '不启用' }] : []), ...modelNames().map((m) => ({ key: m, label: m }))]);
+      roles[role] = await select(`${spec[role].label ?? role} 用哪个模型？`, [...(spec[role].optional ? [{ key: '', label: '不启用' }] : []), ...choices.filter((m) => m.available).map((m) => ({ key: m.name, label: m.label ?? m.name }))]);
+      changed = true;
     }
-    await rememberRoles(template, roles);
+    // 自己改过才记成这个流程的默认；自动换上的不记
+    if (changed) await rememberRoles(template, roles);
   }
 
-  const run = await createRun(repoArg, request, template, interactive ? roles : { ...remembered, ...given }, { params: f.params, budgetUsd: f.budgetUsd });
+  const run = await createRun(repoArg, request, template, roles, { params: f.params, budgetUsd: f.budgetUsd });
   const w = run.workspace;
   if (todo) await updateTodo(todo.id, { runId: run.id });
   console.log(c.dim(`运行 ${run.id}　模板 ${template}　仓库 ${w.repo}　基线 ${w.baseBranch}@${w.baseSha.slice(0, 8)}`));
@@ -287,13 +300,14 @@ async function cmdModels(args: string[]) {
     console.log(`${name}：回复「${r.text.trim().slice(0, 50)}」`);
     return;
   }
-  const rows = modelNames().map((name) => {
+  const ready = new Map((await listModelChoices()).map((m) => [m.name, m]));
+  const rows = [...ready.keys()].map((name) => {
     const m = modelInfo(name)!;
-    return { name, kind: m.api ? 'api' : 'subscription', vendor: m.vendor, ...(m.api ? { model: m.api.model, keyReady: !!process.env[m.api.keyEnv], keyEnv: m.api.keyEnv } : {}) };
+    return { name, label: ready.get(name)?.label, available: !!ready.get(name)?.available, kind: m.api ? 'api' : 'subscription', vendor: m.vendor, ...(m.api ? { model: m.api.model, keyReady: !!process.env[m.api.keyEnv], keyEnv: m.api.keyEnv } : {}) };
   });
   if (f.json) { console.log(JSON.stringify(rows, null, 2)); return; }
   console.log(c.bold('订阅（命令行）'));
-  for (const r of rows.filter((x) => x.kind === 'subscription')) console.log(`  ${r.name}`);
+  for (const r of rows.filter((x) => x.kind === 'subscription')) console.log(`  ${r.available ? (r.label ?? r.name) : c.dim(`${r.name}　未安装或未登录`)}`);
   const api = rows.filter((x) => x.kind === 'api');
   if (api.length) {
     console.log(c.bold('API 服务商'));
