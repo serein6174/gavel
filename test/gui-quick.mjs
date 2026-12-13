@@ -24,6 +24,16 @@ try {
   await page.screenshot({ path: join(out, 'q2-exec.png') });
   // 代码改动在右边的侧栏里看，线程和底下的输入框都还在，可以顺便问一句
   await page.waitForSelector('[data-pane]');
+  // 拖侧栏左边那条线可以调宽度
+  const before = (await page.locator('[data-pane]').boundingBox()).width;
+  const handle = await page.locator('[data-pane-handle]').boundingBox();
+  await page.mouse.move(handle.x + 3, handle.y + 200);
+  await page.mouse.down();
+  await page.mouse.move(handle.x + 3 + 140, handle.y + 200, { steps: 5 });
+  await page.mouse.up();
+  const after = (await page.locator('[data-pane]').boundingBox()).width;
+  if (Math.abs(before - after - 140) > 6) throw new Error(`侧栏应该窄了 140 像素左右，实际从 ${before} 变成 ${after}`);
+  await page.waitForSelector('button:has-text("在侧栏里看") svg');
   await page.fill('textarea[aria-label="顺便问一句"]', '现在在做什么？');
   await page.keyboard.press('Enter');
   await page.waitForSelector('text=主笔正在按需求改代码');

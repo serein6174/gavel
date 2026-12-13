@@ -130,3 +130,23 @@ test('文档流程要一个文件夹；领域写错、动作写错都校验不�
   await assert.rejects(loadTemplate(variant((s) => s.replace('action: export', 'action: merge')), codePack), /写文档的流程里，deliver 的 action 要写 export/);
   await assert.rejects(loadTemplate(variant((s) => s.replace('prompt: builtin:write-from-request', 'prompt: builtin:execute')), codePack), /没有内置提示词 execute/);
 });
+
+test('主笔写出的文稿你可以直接改：改完是新的一版，复核看到的是你改过的', async () => {
+  const folder = makeFolder();
+  const script = useFakeWith(() => docs([PASS]));
+  const run = await createRun(folder, '写一页年度方案', 'doc-quick');
+  const desk = new ScriptedDesk({ answers: [
+    { title: '主笔产出', answer: { key: 'e0' }, write: '# 年度方案\n\n我自己改的一句。\n' },
+    { title: '主笔产出', answer: { key: 'e0' }, write: '   ' },
+    Y('主笔产出'), Y('复核结论'), Y('把写好的内容放回文件夹'),
+  ] });
+  await drive(run, desk);
+  assert.ok(desk.exhausted && run.done);
+  assert.ok(desk.cards[0].actions.includes('我来改一下'));
+  assert.deepEqual(run.nodes.write.attempts.map((a) => a.by), ['author', 'human']);
+  assert.ok(desk.notices.some((n) => n.text === '编辑后的内容为空，已保留原来的版本'));
+  // 复核拿到的成稿、最后放回文件夹的，都是你改过的那一版
+  assert.match(readCalls(script)[1].prompt, /## 方案\.md\n# 年度方案\n\n我自己改的一句。/);
+  assert.equal(readFileSync(join(folder, '方案.md'), 'utf8'), '# 年度方案\n\n我自己改的一句。\n');
+  assert.ok(run.decisions.some((d) => d.stage === 'write' && d.action === 'edit' && d.note === '方案.md'));
+});

@@ -203,7 +203,8 @@ export function pending(ctx: Ctx, stage: StageSpec): Attempt {
 }
 
 // 把人的改动记成一次新的尝试：沿用上一次的输出，替换其中几项，去掉其中几项
-export async function humanAttempt(ctx: Ctx, stage: StageSpec, base: Attempt, change: { set?: Record<string, string>; drop?: string[] }): Promise<Attempt> {
+// hashes：个别输出不按文件内容算哈希时（改动集用版本号）在这里给
+export async function humanAttempt(ctx: Ctx, stage: StageSpec, base: Attempt, change: { set?: Record<string, string>; drop?: string[]; hashes?: Record<string, string> }): Promise<Attempt> {
   const a = await beginAttempt(ctx.run, ctx.t, stage.id, 'human');
   const dir = attemptDir(ctx.run.id, stage.id, a.n);
   const outputs: Record<string, string | { file: string; hash: string }> = {};
@@ -213,7 +214,7 @@ export async function humanAttempt(ctx: Ctx, stage: StageSpec, base: Attempt, ch
     if (change.set && name in change.set) await writeFile(to, change.set[name]);
     else await copyFile(outputFile(ctx.run, base, name), to);
     // 没改过的输出沿用原来的哈希（改动集的哈希是提交号，不能按文件内容重算）
-    outputs[name] = change.set && name in change.set ? to : { file: to, hash: o.hash };
+    outputs[name] = change.hashes?.[name] ? { file: to, hash: change.hashes[name] } : change.set && name in change.set ? to : { file: to, hash: o.hash };
   }
   a.meta = base.meta;
   await finishAttempt(ctx.run, stage.id, a.n, outputs);

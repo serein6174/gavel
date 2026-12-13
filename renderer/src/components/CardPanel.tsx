@@ -45,6 +45,14 @@ export function Artifacts({ artifacts, layout, version = 0 }: { artifacts: Artif
   );
 }
 
+// 「侧栏」的小图标：一个框，右边一栏涂实
+export const PaneIcon = () => (
+  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden className="shrink-0">
+    <rect x="1.5" y="2.5" width="13" height="11" rx="2" stroke="currentColor" strokeWidth="1.2" />
+    <path d="M9.5 2.5h3a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-3z" fill="currentColor" opacity=".55" />
+  </svg>
+);
+
 // 有文稿、方案、代码改动要看的卡片，默认占满整个区域来读；只有几行内容的卡片留在线程里
 export const wantsRoom = (card: DecisionCard) => card.artifacts.some((a) => a.kind === 'markdown' || a.kind === 'diff' || a.kind === 'review');
 
@@ -110,7 +118,7 @@ export function CardPanel({ run, card, full = false, compact = false, onFull, on
         <h2 className="font-semibold">{editing ? `编辑：${editing.action.label.replace(/^(直接)?编辑/, '')}` : card.title}</h2>
         <span className="flex-1" />
         {full && onFull && <button className="rounded-md px-2 py-0.5 text-xs text-mute hover:bg-panel2 hover:text-ink" onClick={() => onFull(false)}>收回侧栏</button>}
-        {compact && onOpen && <button className="rounded-md px-2 py-0.5 text-xs text-mute hover:bg-bg hover:text-ink" onClick={onOpen}>在侧栏里看</button>}
+        {compact && onOpen && <button className="flex items-center gap-1.5 rounded-md px-2 py-0.5 text-xs text-mute hover:bg-bg hover:text-ink" onClick={onOpen}><PaneIcon />在侧栏里看</button>}
       </div>
       {card.why && !editing && (
         <div className="shrink-0 border-b border-line px-4 py-2 text-[13px] text-warn">

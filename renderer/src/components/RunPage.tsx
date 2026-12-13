@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ProgressEvent } from '../../../src/desk.ts';
 import type { RunView, StageArtifacts, StageView } from '../../../src/view.ts';
 import { api } from '../api.ts';
-import { Artifacts, CardPanel, wantsRoom } from './CardPanel.tsx';
+import { Artifacts, CardPanel, PaneIcon, wantsRoom } from './CardPanel.tsx';
 import { Flow } from './Flow.tsx';
 import { Markdown } from './Markdown.tsx';
 
@@ -21,12 +21,33 @@ export function RunPage({ run }: { run: RunView }) {
   const [wide, setWide] = useState(false);
   // 占满之后直接进入哪个编辑动作
   const [editKey, setEditKey] = useState<string | undefined>();
+  // 侧栏的宽度（像素）。没拖过就用默认的一半左右；拖过的记下来，下次还是这么宽
+  const [paneWidth, setPaneWidth] = useState<number | null>(() => Number(localStorage.getItem('gavel.paneWidth')) || null);
+  const split = useRef<HTMLDivElement>(null);
+  // 拖侧栏左边那条线来调宽度：左边的线程至少留 360，侧栏至少 320
+  const startDrag = (e: React.PointerEvent) => {
+    e.preventDefault();
+    const box = split.current!.getBoundingClientRect();
+    const move = (ev: PointerEvent) => setPaneWidth(Math.round(Math.max(320, Math.min(box.width - 360, box.right - ev.clientX))));
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+      setPaneWidth((w) => { if (w) localStorage.setItem('gavel.paneWidth', String(w)); return w; });
+    };
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
   const bottom = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
   const card = run.card;
   // 来了一张有东西要看的卡片：侧栏自动打开
   useEffect(() => { setPane(card && wantsRoom(card) ? 'card' : null); setWide(false); setEditKey(undefined); }, [card?.title, run.stage]);
   const showCard = pane === 'card' && !!card;
+  const editActions = card?.actions.filter((a) => a.input === 'edit') ?? [];
   // 点流程图上的一步：当前这一步看它的卡片，其余的看那一步当时的产出；再点一次关上
   const onView = (id: string) => {
     const target = id === run.stage && card ? 'card' : id;
@@ -59,7 +80,7 @@ export function RunPage({ run }: { run: RunView }) {
         </div>
       )}
 
-      <div className="flex min-h-0 flex-1">
+      <div ref={split} className="flex min-h-0 flex-1">
         {/* 侧栏占满的时候线程让位 */}
         <div className={`min-w-0 flex-1 flex-col ${pane && wide ? 'hidden' : 'flex'}`}>
       <div className="min-h-0 flex-1 overflow-y-auto" onScroll={(e) => { const el = e.currentTarget; follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; }}>
@@ -97,12 +118,21 @@ export function RunPage({ run }: { run: RunView }) {
         </div>
 
         {pane && (
-          <aside data-pane className={`flex min-h-0 flex-col ${wide ? 'min-w-0 flex-1' : 'w-[48%] min-w-[380px] max-w-[780px] border-l border-line'}`}>
+          <aside data-pane className={`relative flex min-h-0 flex-col ${wide ? 'min-w-0 flex-1' : `shrink-0 border-l border-line ${paneWidth ? '' : 'w-[48%] min-w-[380px] max-w-[780px]'}`}`}
+            style={!wide && paneWidth ? { width: paneWidth, maxWidth: 'calc(100% - 360px)' } : undefined}>
+            {/* 左边这条线可以拖；双击回到默认宽度 */}
+            {!wide && (
+              <div data-pane-handle title="拖动调整宽度，双击恢复默认" onPointerDown={startDrag}
+                onDoubleClick={() => { setPaneWidth(null); localStorage.removeItem('gavel.paneWidth'); }}
+                className="absolute -left-[3px] top-0 z-10 h-full w-[6px] cursor-col-resize hover:bg-accent-dim" />
+            )}
             {showCard && wide ? (
               <CardPanel run={run} card={card!} full onFull={() => { setWide(false); setEditKey(undefined); }} autoEdit={editKey} />
             ) : showCard ? (
               <>
-                <PaneHead title={card!.title.replace(/^拍板：/, '')} sub="等你拍板，按钮在左边" wide={wide} onWide={() => setWide(true)} onClose={close} />
+                <PaneHead title={card!.title.replace(/^拍板：/, '')} sub="等你拍板，按钮在左边" wide={wide} onWide={() => setWide(true)} onClose={close}
+                  // 这张卡片里有可以直接改的文稿：只有一份时在这里给个入口，多份的在左边卡片上分别点
+                  onEdit={editActions.length === 1 ? () => { setWide(true); setEditKey(editActions[0].key); } : undefined} />
                 <div className="min-h-0 flex-1"><Artifacts artifacts={card!.artifacts} /></div>
               </>
             ) : (
@@ -116,13 +146,14 @@ export function RunPage({ run }: { run: RunView }) {
 }
 
 // 侧栏顶上的一行：在看什么、占满、关上
-function PaneHead({ title, sub, wide, onWide, onClose }: { title: string; sub?: string; wide: boolean; onWide: () => void; onClose: () => void }) {
-  const btn = 'rounded-md px-2 py-0.5 text-xs text-mute hover:bg-panel2 hover:text-ink';
+function PaneHead({ title, sub, wide, onWide, onClose, onEdit }: { title: string; sub?: string; wide: boolean; onWide: () => void; onClose: () => void; onEdit?: () => void }) {
+  const btn = 'flex items-center gap-1 rounded-md px-2 py-0.5 text-xs text-mute hover:bg-panel2 hover:text-ink';
   return (
     <div className="flex shrink-0 items-center gap-2 border-b border-line px-4 py-2">
       <span className="truncate font-semibold">{title}</span>
       {sub && <span className="truncate text-xs text-mute">{sub}</span>}
       <span className="flex-1" />
+      {onEdit && <button className={btn} onClick={onEdit}>✎ 编辑</button>}
       <button className={btn} onClick={onWide}>{wide ? '收回侧栏' : '占满'}</button>
       <button className={btn} title="关上侧栏" onClick={onClose}>关闭</button>
     </div>
@@ -167,7 +198,7 @@ function StageBlock({ run, stage, isCurrent, onOpen, cardProps }: { run: RunView
       {running && <div className="mt-1 flex items-center gap-2 text-[13px] text-mute"><span className="pulse h-[7px] w-[7px] rounded-full bg-go" />{stage.kind === 'chat' ? '模型在想…' : '在干活…'}</div>}
       {notices.slice(-3).map((n, i) => <div key={i} className="mt-1.5"><Note text={n.text} tone={n.level === 'error' ? 'text-bad' : n.level === 'warn' ? 'text-warn' : 'text-mute'} /></div>)}
 
-      {hasOutput && !card && <button className="mt-1 text-[13px] text-mute hover:text-ink" onClick={onOpen}>▸ 查看产出</button>}
+      {hasOutput && !card && <button className="mt-1 flex items-center gap-1.5 text-[13px] text-mute hover:text-ink" onClick={onOpen}><PaneIcon />查看产出</button>}
       {card && <div className="mt-2"><CardPanel run={run} card={card} {...cardProps} /></div>}
     </div>
   );
