@@ -22,7 +22,7 @@ export interface Settings {
   defaultRoles?: Record<string, Record<string, string>>;
   // 走接口的模型（兼容 OpenAI 格式）。密钥不写在这里，写存放密钥的环境变量名
   apiModels?: ApiModel[];
-  // 接入点：一个地址一把密钥，下面挂多个模型。桌面版的设置页管的是这个；上面的 apiModels 是早先一个模型一条的写法，仍然认
+  // API 服务商：一个地址一把密钥，下面挂多个模型。桌面版的设置页管的是这个；上面的 apiModels 是早先一个模型一条的写法，仍然认
   apiProviders?: ApiProvider[];
   // 已经允许过的命令（仓库 + 命令的指纹），模板里的跑命令步骤第一次执行前会问
   allowedCommands?: string[];

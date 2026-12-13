@@ -368,17 +368,25 @@ test('没有沙箱时：接口模型要跑命令先问你；可以只允许一�
   }
 });
 
-test('接入点：一把密钥下面挂多个模型；重名时前面带上接入点的名字', () => {
+test('API 服务商：一把密钥下面挂多个模型；重名时前面带上API 服务商的名字', () => {
   const a = cleanProvider({ name: ' 聚合 ', baseUrl: 'https://a.example/v1/', models: [{ id: 'm1' }, { id: ' m2 ' }, { id: 'm1' }, { id: '' }] });
   assert.deepEqual(a, { name: '聚合', baseUrl: 'https://a.example/v1', keyEnv: 'GAVEL_KEY_PROVIDER', models: [{ id: 'm1' }, { id: 'm2' }] });
   const b = cleanProvider({ name: 'Corp Gateway', baseUrl: 'http://10.0.0.1/v1', keyEnv: 'LLM_KEY', vendor: 'openai', models: [{ id: 'm1', priceIn: 1, priceOut: 2 }, { id: 'codex' }] });
   assert.equal(cleanProvider({ name: 'Corp Gateway', baseUrl: 'http://x/v1' }).keyEnv, 'GAVEL_KEY_CORP_GATEWAY');
-  assert.throws(() => cleanProvider({ name: '', baseUrl: 'https://x/v1' }), /接入点要有一个名字/);
+  assert.throws(() => cleanProvider({ name: '', baseUrl: 'https://x/v1' }), /API 服务商要有一个名称/);
   assert.throws(() => cleanProvider({ name: 'a/b', baseUrl: 'https://x/v1' }), /不能带 \//);
   assert.throws(() => cleanProvider({ name: 'a', baseUrl: 'x' }), /接口地址要以 http/);
 
-  // m1 两边都有，codex 和自带的命令行重名：都带上接入点的名字；m2 只有一处，直接用
+  // m1 两边都有，codex 和自带的命令行重名：都带上API 服务商的名字；m2 只有一处，直接用
   assert.deepEqual([...providerAliases([a, b]).values()], [['聚合/m1', 'm2'], ['Corp Gateway/m1', 'Corp Gateway/codex']]);
+  // 自己起了显示名称：选模型时用它，发给接口的仍是原来的模型名；和原名一样的不记
+  const named = cleanProvider({ name: '聚合', baseUrl: 'https://x/v1', models: [{ id: 'deepseek-v4-chat-0926', name: ' 快的 ' }, { id: 'm9', name: 'm9' }] });
+  assert.deepEqual(named.models, [{ id: 'deepseek-v4-chat-0926', name: '快的' }, { id: 'm9' }]);
+  assert.deepEqual([...providerAliases([named]).values()], [['快的', 'm9']]);
+  registerApiModels([], [named]);
+  assert.equal(modelInfo('快的')!.api!.model, 'deepseek-v4-chat-0926');
+  assert.throws(() => cleanProvider({ name: 'a', baseUrl: 'https://x/v1', models: [{ id: 'm', name: 'a b' }] }), /显示名称/);
+
   registerApiModels([], [a, b]);
   try {
     assert.deepEqual(modelNames(), ['claude', 'codex', 'gemini', '聚合/m1', 'm2', 'Corp Gateway/m1', 'Corp Gateway/codex']);

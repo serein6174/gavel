@@ -1,4 +1,4 @@
-// 接入点：一个地址加一把密钥，下面可以挂很多个模型。登记之后，这些模型就能在新建运行时选给任何角色。
+// API 服务商：一个地址加一把密钥，下面可以挂很多个模型。登记之后，这些模型就能在新建运行时选给任何角色。
 import { useEffect, useState } from 'react';
 import type { ProviderView } from '../../../src/view.ts';
 import { api } from '../api.ts';
@@ -12,8 +12,10 @@ export function Providers() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [more, setMore] = useState(false);
   const [error, setError] = useState('');
-  // 每个接入点各自的临时状态：正在加的模型名、拉回来的模型列表、试调用的结果
+  // 每个API 服务商各自的临时状态：正在加的模型名、拉回来的模型列表、试调用的结果
   const [adding, setAdding] = useState<Record<string, string>>({});
+  // 正在改显示名称的模型：服务商、模型 id、输入框里的字
+  const [naming, setNaming] = useState<{ provider: string; id: string; text: string } | null>(null);
   const [fetched, setFetched] = useState<Record<string, string[] | 'busy'>>({});
   const [filter, setFilter] = useState<Record<string, string>>({});
   const [tests, setTests] = useState<Record<string, { ok: boolean; text: string } | 'busy'>>({});
@@ -30,7 +32,12 @@ export function Providers() {
   });
   const setModels = (p: ProviderView, ids: string[]) => run(() => api.saveProvider({
     name: p.name, baseUrl: p.baseUrl, keyEnv: p.keyEnv, vendor: p.vendor,
-    models: ids.map((id) => p.models.find((m) => m.id === id) ?? { id }).map(({ id, priceIn, priceOut }: any) => ({ id, priceIn, priceOut })),
+    models: ids.map((id) => p.models.find((m) => m.id === id) ?? { id }).map(({ id, name, priceIn, priceOut }: any) => ({ id, name, priceIn, priceOut })),
+  }));
+  // 给模型起一个显示名称；留空或和原名一样就是不起
+  const renameModel = (p: ProviderView, id: string, name: string) => run(() => api.saveProvider({
+    name: p.name, baseUrl: p.baseUrl, keyEnv: p.keyEnv, vendor: p.vendor,
+    models: p.models.map(({ alias: _a, ...m }) => (m.id === id ? { ...m, name: name.trim() || undefined } : m)),
   }));
   const addModel = (p: ProviderView, id: string) => { if (id.trim() && !p.models.some((m) => m.id === id.trim())) setModels(p, [...p.models.map((m) => m.id), id.trim()]); };
   const pull = async (p: ProviderView) => {
@@ -58,7 +65,7 @@ export function Providers() {
   return (
     <div>
       <div className="mb-2 flex items-center gap-2.5">
-        <b className="font-semibold">接入点</b><span className="text-xs text-mute">一个地址和一把密钥，可挂多个模型</span>
+        <b className="font-semibold">API 服务商</b><span className="text-xs text-mute">通过 API 密钥调用的模型。一个服务商填一次地址和密钥，可添加多个模型</span>
         <span className="flex-1" />
         {!draft && <button className={`${btn} border border-accent-dim hover:bg-panel2`} onClick={() => { setError(''); setMore(false); setDraft({ name: '', baseUrl: '', keyEnv: '', vendor: '', key: '' }); }}>添加</button>}
       </div>
@@ -97,7 +104,7 @@ export function Providers() {
                   <div className="truncate font-mono text-xs text-mute">{p.baseUrl} · <span className={p.key === 'none' ? 'text-warn' : ''}>{KEY_TEXT[p.key]}{p.key === 'env' ? ` ${p.keyEnv}` : ''}</span></div>
                 </div>
                 <button className={`${btn} text-mute hover:text-ink`} onClick={() => { setError(''); setMore(!!p.vendor || p.key === 'env'); setDraft({ original: p.name, name: p.name, baseUrl: p.baseUrl, keyEnv: p.keyEnv, vendor: p.vendor ?? '', key: '' }); }}>修改</button>
-                <button className={`${btn} text-mute hover:text-bad`} onClick={() => { if (confirm(`删除接入点「${p.name}」及其下的 ${p.models.length} 个模型？已选用这些模型的角色需要重新选择。`)) run(() => api.removeProvider(p.name)); }}>删除</button>
+                <button className={`${btn} text-mute hover:text-bad`} onClick={() => { if (confirm(`删除API 服务商「${p.name}」及其下的 ${p.models.length} 个模型？已选用这些模型的角色需要重新选择。`)) run(() => api.removeProvider(p.name)); }}>删除</button>
                 <button className={`${btn} border border-accent-dim hover:bg-panel2`} disabled={got === 'busy' || p.key === 'none'} onClick={() => pull(p)}>{got === 'busy' ? '拉取中…' : '拉取模型'}</button>
               </div>
 
@@ -105,8 +112,17 @@ export function Providers() {
                 {p.models.map((m) => {
                   const t = tests[m.alias];
                   return (
-                    <span key={m.id} data-model={m.alias} className="inline-flex items-center gap-1.5 rounded-md bg-panel2 py-0.5 pl-2 pr-1 font-mono text-xs" title={m.alias !== m.id ? `选模型时显示为 ${m.alias}` : undefined}>
-                      {m.id}
+                    <span key={m.id} data-model={m.alias} className="inline-flex items-center gap-1.5 rounded-md bg-panel2 py-0.5 pl-2 pr-1 font-mono text-xs" title={m.alias !== m.id ? `选模型时显示为 ${m.alias}，实际调用 ${m.id}` : undefined}>
+                      {naming?.provider === p.name && naming.id === m.id ? (
+                        <input autoFocus aria-label="显示名称" className="w-32 rounded border border-accent-dim bg-bg px-1 outline-none" placeholder={m.id} value={naming.text}
+                          onChange={(e) => setNaming({ ...naming, text: e.target.value })}
+                          onBlur={() => setNaming(null)}
+                          onKeyDown={(e) => { if (e.key === 'Enter') { renameModel(p, m.id, naming.text); setNaming(null); } if (e.key === 'Escape') setNaming(null); }} />
+                      ) : (
+                        <button className="hover:underline" title="点击设置显示名称" onClick={() => setNaming({ provider: p.name, id: m.id, text: m.name ?? '' })}>
+                          {m.name ? <>{m.name}<span className="ml-1 text-mute">{m.id}</span></> : m.id}
+                        </button>
+                      )}
                       <button className="font-sans text-mute hover:text-ink" disabled={t === 'busy' || p.key === 'none'} onClick={() => test(m.alias)}>{t === 'busy' ? '…' : '测试'}</button>
                       <button className="px-0.5 font-sans text-mute hover:text-bad" title="移除模型" onClick={() => setModels(p, p.models.filter((x) => x.id !== m.id).map((x) => x.id))}>×</button>
                     </span>
@@ -139,9 +155,9 @@ export function Providers() {
             </div>
           );
         })}
-        {!list.length && !draft && <p className="text-[13px] text-mute">尚未添加接入点。添加后可使用订阅命令行之外的模型。</p>}
+        {!list.length && !draft && <p className="text-[13px] text-mute">尚未添加API 服务商。添加后可使用订阅命令行之外的模型。</p>}
       </div>
-      <p className="mt-3 text-xs text-mute">接入点的模型通过接口调用，读写文件和执行命令由 Gavel 代为完成；执行命令时优先在沙箱中运行，没有沙箱时逐条请你确认。</p>
+      <p className="mt-3 text-xs text-mute">这里的模型通过接口调用，读写文件和执行命令由 Gavel 代为完成；执行命令时优先在沙箱中运行，没有沙箱时逐条请你确认。</p>
     </div>
   );
 }

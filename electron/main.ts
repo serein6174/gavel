@@ -190,7 +190,7 @@ ipcMain.handle('providers:save', async (_e, input: Partial<ApiProvider>, key?: s
   const list = s.apiProviders ?? [];
   const old = list.find((x) => x.name === (original ?? input.name));
   const p = cleanProvider({ ...input, keyEnc: old?.keyEnc });
-  if (list.some((x) => x.name === p.name && x !== old)) throw new Error(`已存在名为 ${p.name} 的接入点`);
+  if (list.some((x) => x.name === p.name && x !== old)) throw new Error(`已存在名为 ${p.name} 的API 服务商`);
   if (key?.trim()) p.keyEnc = encryptKey(key);
   await saveSettings({ ...s, apiProviders: old ? list.map((x) => (x === old ? p : x)) : [...list, p] });
   unlockKeys(await loadSettings());
@@ -201,14 +201,14 @@ ipcMain.handle('providers:remove', async (_e, name: string) => {
 });
 ipcMain.handle('providers:models', async (_e, name: string) => {
   const p = ((await loadSettings()).apiProviders ?? []).find((x) => x.name === name);
-  if (!p) throw new Error(`没有名为 ${name} 的接入点`);
+  if (!p) throw new Error(`没有名为 ${name} 的API 服务商`);
   const key = process.env[p.keyEnv];
-  if (!key) throw new Error('该接入点未设置密钥');
+  if (!key) throw new Error('该API 服务商未设置密钥');
   const res = await fetch(`${p.baseUrl}/models`, { headers: { authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(20000) }).catch((e) => { throw new Error(`无法连接 ${p.baseUrl}：${e?.message ?? e}`); });
   const body = await res.text();
   if (!res.ok) throw new Error(`接口返回 ${res.status}：${body.slice(0, 200).replaceAll(key, '***')}`);
   let data: any;
-  try { data = JSON.parse(body); } catch { throw new Error('接口返回的不是 JSON，该接入点可能不支持列出模型，请手动添加'); }
+  try { data = JSON.parse(body); } catch { throw new Error('接口返回的不是 JSON，该API 服务商可能不支持列出模型，请手动添加'); }
   const ids = (Array.isArray(data) ? data : data.data ?? data.models ?? []).map((m: any) => (typeof m === 'string' ? m : m?.id)).filter((x: unknown): x is string => typeof x === 'string');
   if (!ids.length) throw new Error('接口没有返回模型列表，请手动添加');
   return [...new Set<string>(ids)].sort();

@@ -53,7 +53,7 @@ export function cleanCliModels(raw: unknown): CliModels {
 
 const models = new Map<string, ModelInfo>(BUILTIN.map((m) => [m.name, m]));
 
-// 接入点：一个地址加一把密钥，下面可以挂很多个模型（聚合接口、公司网关都是这样）
+// API 服务商：一个地址加一把密钥，下面可以挂很多个模型（聚合接口、公司网关都是这样）
 export interface ApiProvider {
   // 给人看的名字
   name: string;
@@ -61,19 +61,20 @@ export interface ApiProvider {
   keyEnv: string;
   keyEnc?: string;
   vendor?: string;
-  // id：发给接口的模型名
-  models: { id: string; priceIn?: number; priceOut?: number }[];
+  // id：发给接口的模型名；name：自己起的名字，选模型时显示它（不写就用 id）
+  models: { id: string; name?: string; priceIn?: number; priceOut?: number }[];
 }
 
-// 接入点下面的模型在选模型时叫什么：一般就是模型名；和别处重名时前面加上接入点的名字
+// API 服务商下面的模型在选模型时叫什么：一般就是模型名；和别处重名时前面加上API 服务商的名字
 export function providerAliases(providers: ApiProvider[], taken: Iterable<string> = BUILTIN.map((b) => b.name)): Map<ApiProvider, string[]> {
   const count = new Map<string, number>();
   for (const t of taken) count.set(t, 1);
-  for (const p of providers) for (const m of p.models) count.set(m.id, (count.get(m.id) ?? 0) + 1);
-  return new Map(providers.map((p) => [p, p.models.map((m) => ((count.get(m.id) ?? 0) > 1 ? `${p.name}/${m.id}` : m.id))]));
+  const shown = (m: { id: string; name?: string }) => m.name || m.id;
+  for (const p of providers) for (const m of p.models) count.set(shown(m), (count.get(shown(m)) ?? 0) + 1);
+  return new Map(providers.map((p) => [p, p.models.map((m) => ((count.get(shown(m)) ?? 0) > 1 ? `${p.name}/${shown(m)}` : shown(m)))]));
 }
 
-// 设置变了就重新登记一遍。list 是老格式（一个模型一条），providers 是接入点
+// 设置变了就重新登记一遍。list 是老格式（一个模型一条），providers 是API 服务商
 export function registerApiModels(list: ApiModel[] = [], providers: ApiProvider[] = [], cliModels: CliModels = {}) {
   models.clear();
   for (const m of BUILTIN) {
@@ -123,18 +124,24 @@ export function cleanApiModel(m: Partial<ApiModel>): ApiModel {
   };
 }
 
-// 登记、修改一个接入点时的检查。返回整理好的条目；有问题就抛出说得清的错误
+// 登记、修改一个API 服务商时的检查。返回整理好的条目；有问题就抛出说得清的错误
 export function cleanProvider(p: Partial<ApiProvider>): ApiProvider {
   const name = (p.name ?? '').trim();
-  if (!name || name.length > 40 || name.includes('/')) throw new Error('接入点要有一个名字，不超过 40 个字，不能带 /');
+  if (!name || name.length > 40 || name.includes('/')) throw new Error('API 服务商要有一个名称，不超过 40 个字，不能带 /');
   const baseUrl = (p.baseUrl ?? '').trim().replace(/\/+$/, '');
   if (!/^https?:\/\/\S+$/.test(baseUrl)) throw new Error('接口地址要以 http:// 或 https:// 开头，比如 https://api.deepseek.com/v1');
   const slug = name.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'PROVIDER';
   const keyEnv = (p.keyEnv ?? '').trim() || `GAVEL_KEY_${slug}`;
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(keyEnv)) throw new Error('环境变量名只能用字母、数字和下划线');
   const seen = new Set<string>();
-  const list = (p.models ?? []).map((m) => ({ ...m, id: (m.id ?? '').trim() })).filter((m) => m.id && !seen.has(m.id) && seen.add(m.id));
+  const list = (p.models ?? []).map(({ name: shown, ...m }) => {
+    const id = (m.id ?? '').trim();
+    const name = (shown ?? '').trim();
+    // 起的名字和原名一样就不用记
+    return { ...m, id, ...(name && name !== id ? { name } : {}) };
+  }).filter((m) => m.id && !seen.has(m.id) && seen.add(m.id));
   for (const m of list) {
+    if (m.name && (m.name.length > 40 || /[\s/]/.test(m.name))) throw new Error(`模型 ${m.id} 的显示名称不能超过 40 个字，不能带空格和 /`);
     for (const k of ['priceIn', 'priceOut'] as const) if (m[k] !== undefined && !(Number(m[k]) >= 0)) throw new Error(`模型 ${m.id} 的价格要填不小于 0 的数字`);
   }
   return { name, baseUrl, keyEnv, ...(p.keyEnc ? { keyEnc: p.keyEnc } : {}), ...((p.vendor ?? '').trim() ? { vendor: p.vendor!.trim() } : {}), models: list };

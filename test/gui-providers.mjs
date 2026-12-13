@@ -1,4 +1,4 @@
-// 设置页的「接入点」（隐藏窗口）：添加一个接入点、拉取模型列表、添加模型、试调用、在新建运行里能选到。
+// 设置页的「API 服务商」（隐藏窗口）：添加一个API 服务商、拉取模型列表、添加模型、试调用、在新建运行里能选到。
 // 密钥走环境变量，不碰系统钥匙串；接口是本机起的假服务，不访问外网。
 // GAVEL_HOME=<空目录> node test/gui-providers.mjs <截图目录>
 import { _electron as electron } from 'playwright-core';
@@ -48,16 +48,21 @@ try {
   await page.waitForSelector('[data-model="beta-coder"]');
   await page.locator('[data-model="alpha-chat"] button', { hasText: '试' }).click();
   await page.waitForSelector('text=alpha-chat：回复「在线」');
+  // 给模型起一个显示名称：点模型名、输入、回车；之后选模型时看到的是这个名字
+  await page.locator('[data-model="beta-coder"] button[title="点击设置显示名称"]').click();
+  await page.fill('input[aria-label="显示名称"]', '写代码的');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('[data-model="写代码的"]');
   await page.screenshot({ path: join(out, 'p1-providers.png') });
   const saved = readFileSync(join(process.env.GAVEL_HOME, 'settings.json'), 'utf8');
   if (saved.includes('sk-gui-test')) throw new Error('密钥明文进了设置文件');
-  if (JSON.parse(saved).apiProviders[0].models.length !== 2) throw new Error('两个模型应该挂在同一个接入点下面');
+  if (JSON.parse(saved).apiProviders[0].models.length !== 2) throw new Error('两个模型应该挂在同一个API 服务商下面');
 
   // 新建运行时两个模型都能选到
   await click('新建运行');
   await page.waitForSelector('[data-role-select]');
   const options = await page.locator('[data-role-select]').first().locator('option').allInnerTexts();
-  for (const m of ['alpha-chat', 'beta-coder']) if (!options.includes(m)) throw new Error(`模型下拉里没有 ${m}：${JSON.stringify(options)}`);
+  for (const m of ['alpha-chat', '写代码的']) if (!options.includes(m)) throw new Error(`模型下拉里没有 ${m}：${JSON.stringify(options)}`);
   await page.screenshot({ path: join(out, 'p2-new.png') });
   console.log('providers OK');
 } finally {
