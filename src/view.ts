@@ -101,7 +101,7 @@ export interface ApiModelView {
   key: 'saved' | 'env' | 'none';
 }
 
-// 设置页里看到的API 服务商。密钥不会传到界面，只告诉你有没有
+// 设置页里看到的 API 服务商。密钥不会传到界面，只告诉你有没有
 export interface ProviderView {
   name: string;
   baseUrl: string;

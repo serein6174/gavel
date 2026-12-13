@@ -12,7 +12,7 @@ export function Providers() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [more, setMore] = useState(false);
   const [error, setError] = useState('');
-  // 每个API 服务商各自的临时状态：正在加的模型名、拉回来的模型列表、试调用的结果
+  // 每个 API 服务商各自的临时状态：正在加的模型名、拉回来的模型列表、试调用的结果
   const [adding, setAdding] = useState<Record<string, string>>({});
   // 正在改显示名称的模型：服务商、模型 id、输入框里的字
   const [naming, setNaming] = useState<{ provider: string; id: string; text: string } | null>(null);
@@ -119,7 +119,7 @@ export function Providers() {
                   <div className="truncate font-mono text-xs text-mute">{p.baseUrl} · <span className={p.key === 'none' ? 'text-warn' : ''}>{KEY_TEXT[p.key]}{p.key === 'env' ? ` ${p.keyEnv}` : ''}</span></div>
                 </div>
                 <button className={`${btn} text-mute hover:text-ink`} onClick={() => { setError(''); setMore(!!p.vendor || p.key === 'env'); setDraft({ original: p.name, name: p.name, baseUrl: p.baseUrl, keyEnv: p.keyEnv, vendor: p.vendor ?? '', key: '' }); }}>修改</button>
-                <button className={`${btn} text-mute hover:text-bad`} onClick={() => { if (confirm(`删除API 服务商「${p.name}」及其下的 ${p.models.length} 个模型？已选用这些模型的角色需要重新选择。`)) run(() => api.removeProvider(p.name)); }}>删除</button>
+                <button className={`${btn} text-mute hover:text-bad`} onClick={() => { if (confirm(`删除 API 服务商「${p.name}」及其下的 ${p.models.length} 个模型？已选用这些模型的角色需要重新选择。`)) run(() => api.removeProvider(p.name)); }}>删除</button>
                 <button className={`${btn} text-mute hover:text-ink`} title="向服务商查询各模型的价格，用来统计花费" disabled={p.key === 'none'} onClick={() => syncPrices(p)}>同步价格</button>
                 <button className={`${btn} text-mute hover:text-ink`} title="这个服务商的价格按什么货币标价。人民币会按汇率折成美元计入花费" onClick={() => toggleCurrency(p)}>计价：{p.currency === 'CNY' ? '人民币' : '美元'}</button>
                 <button className={`${btn} border border-accent-dim hover:bg-panel2`} disabled={got === 'busy' || p.key === 'none'} onClick={() => pull(p)}>{got === 'busy' ? '拉取中…' : '拉取模型'}</button>
@@ -173,7 +173,7 @@ export function Providers() {
             </div>
           );
         })}
-        {!list.length && !draft && <p className="text-[13px] text-mute">尚未添加API 服务商。添加后可使用订阅命令行之外的模型。</p>}
+        {!list.length && !draft && <p className="text-[13px] text-mute">尚未添加 API 服务商。添加后可使用订阅命令行之外的模型。</p>}
       </div>
       <p className="mt-3 text-xs text-mute">这里的模型通过接口调用，读写文件和执行命令由 Gavel 代为完成；执行命令时优先在沙箱中运行，没有沙箱时逐条请你确认。</p>
     </div>

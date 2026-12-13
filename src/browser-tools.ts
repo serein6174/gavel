@@ -17,7 +17,8 @@ export interface BrowserHost {
 
 let host: BrowserHost | undefined;
 // 订阅命令行的工具服务要连回来的地址和口令（宿主起了转接服务才有）
-let bridge: { url: string; token: string; server: string } | undefined;
+// node：用什么程序跑工具服务。装好的应用里没有单独的 node，用应用自己（带上 ELECTRON_RUN_AS_NODE 就是一个 node）
+let bridge: { url: string; token: string; server: string; node?: { command: string; env: Record<string, string> } } | undefined;
 export const setBrowserHost = (h: BrowserHost | undefined, b?: typeof bridge) => { host = h; bridge = b; };
 export const browserAvailable = () => !!host;
 export const browserBridge = () => bridge;

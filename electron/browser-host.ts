@@ -6,7 +6,7 @@ import { randomBytes } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { dirname, join } from 'node:path';
+import { dirname, join, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { BROWSER_TOOLS, runBrowserTool, setBrowserHost, type BrowserHost } from '../src/browser-tools.ts';
 
@@ -93,7 +93,9 @@ export async function startBrowserHost(): Promise<void> {
     });
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
-  const info = { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, token, server: join(import.meta.dirname, '../../bin/gavel-browser-mcp.mjs') };
+  // 装好的应用里，这个脚本在 app.asar.unpacked 下面：命令行是在应用外面启动它的，读不了 asar 包
+  const script = join(import.meta.dirname, '../../bin/gavel-browser-mcp.mjs').replace(`app.asar${sep}`, `app.asar.unpacked${sep}`);
+  const info = { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, token, server: script, node: { command: process.execPath, env: { ELECTRON_RUN_AS_NODE: '1' } } };
   setBrowserHost(host, info);
   // 自动化测试要从外面连进来：指定了文件就把地址和口令写进去（只有测试会设这个变量）
   if (process.env.GAVEL_BRIDGE_INFO) await writeFile(process.env.GAVEL_BRIDGE_INFO, JSON.stringify(info), { mode: 0o600 });

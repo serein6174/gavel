@@ -69,7 +69,7 @@ export interface ApiProvider {
   models: { id: string; name?: string; priceIn?: number; priceOut?: number; priceCached?: number }[];
 }
 
-// API 服务商下面的模型在选模型时叫什么：一般就是模型名；和别处重名时前面加上API 服务商的名字
+// API 服务商下面的模型在选模型时叫什么：一般就是模型名；和别处重名时前面加上 API 服务商的名字
 export function providerAliases(providers: ApiProvider[], taken: Iterable<string> = BUILTIN.map((b) => b.name)): Map<ApiProvider, string[]> {
   const count = new Map<string, number>();
   for (const t of taken) count.set(t, 1);
@@ -78,7 +78,7 @@ export function providerAliases(providers: ApiProvider[], taken: Iterable<string
   return new Map(providers.map((p) => [p, p.models.map((m) => ((count.get(shown(m)) ?? 0) > 1 ? `${p.name}/${shown(m)}` : shown(m)))]));
 }
 
-// 设置变了就重新登记一遍。list 是老格式（一个模型一条），providers 是API 服务商
+// 设置变了就重新登记一遍。list 是老格式（一个模型一条），providers 是 API 服务商
 // 人民币标价的折成美元时用的汇率（1 美元合多少人民币）；设置里可以改
 export const DEFAULT_USD_CNY = 7.2;
 
@@ -134,7 +134,7 @@ export function cleanApiModel(m: Partial<ApiModel>): ApiModel {
   };
 }
 
-// 登记、修改一个API 服务商时的检查。返回整理好的条目；有问题就抛出说得清的错误
+// 登记、修改一个 API 服务商时的检查。返回整理好的条目；有问题就抛出说得清的错误
 export function cleanProvider(p: Partial<ApiProvider>): ApiProvider {
   const name = (p.name ?? '').trim();
   if (!name || name.length > 40 || name.includes('/')) throw new Error('API 服务商要有一个名称，不超过 40 个字，不能带 /');

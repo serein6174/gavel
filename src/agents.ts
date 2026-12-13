@@ -65,7 +65,7 @@ export function killAll() {
 }
 
 // 工具服务连回 Gavel 要用的环境变量
-const bridgeEnv = (b: { url: string; token: string }, c: AgentCall) => ({ GAVEL_BRIDGE_URL: b.url, GAVEL_BRIDGE_TOKEN: b.token, GAVEL_BRIDGE_SESSION: c.browser!, GAVEL_BRIDGE_CWD: c.cwd });
+const bridgeEnv = (b: { url: string; token: string; node?: { env: Record<string, string> } }, c: AgentCall) => ({ ...b.node?.env, GAVEL_BRIDGE_URL: b.url, GAVEL_BRIDGE_TOKEN: b.token, GAVEL_BRIDGE_SESSION: c.browser!, GAVEL_BRIDGE_CWD: c.cwd });
 
 export async function callAgent(c: AgentCall): Promise<AgentResult> {
   // 用过浏览器的调用，结束时把它开的页面关掉
@@ -157,7 +157,7 @@ async function callClaude(c: AgentCall): Promise<AgentResult> {
   // 浏览器工具：挂上 Gavel 的本地工具服务。只用这一个，不带用户自己配的；只读步骤里要单独放行
   const bridge = c.browser ? browserBridge() : undefined;
   if (bridge) {
-    args.push('--mcp-config', JSON.stringify({ mcpServers: { gavel: { command: 'node', args: [bridge.server], env: bridgeEnv(bridge, c) } } }), '--strict-mcp-config');
+    args.push('--mcp-config', JSON.stringify({ mcpServers: { gavel: { command: bridge.node?.command ?? 'node', args: [bridge.server], env: bridgeEnv(bridge, c) } } }), '--strict-mcp-config');
     if (c.access !== 'write') args.push('--allowedTools', 'mcp__gavel__*');
   }
 
@@ -198,7 +198,7 @@ async function callCodex(c: AgentCall): Promise<AgentResult> {
     // 浏览器工具。codex 无界面模式下默认拒绝没声明只读的工具，所以明确写成放行；服务起不来就报错，别悄悄缺席
     const bridge = c.browser ? browserBridge() : undefined;
     if (bridge) {
-      args.push('-c', 'mcp_servers.gavel.command="node"', '-c', `mcp_servers.gavel.args=[${JSON.stringify(bridge.server)}]`, '-c', 'mcp_servers.gavel.default_tools_approval_mode="approve"', '-c', 'mcp_servers.gavel.required=true');
+      args.push('-c', `mcp_servers.gavel.command=${JSON.stringify(bridge.node?.command ?? 'node')}`, '-c', `mcp_servers.gavel.args=[${JSON.stringify(bridge.server)}]`, '-c', 'mcp_servers.gavel.default_tools_approval_mode="approve"', '-c', 'mcp_servers.gavel.required=true');
       for (const [k, v] of Object.entries(bridgeEnv(bridge, c))) args.push('-c', `mcp_servers.gavel.env.${k}=${JSON.stringify(v)}`);
     }
     args.push('-');
