@@ -62,6 +62,8 @@ export interface RunV2 {
   costApiUsd?: number;
   // 花费上限（美元）和每次追加的额度；没有就不限
   budgetUsd?: number;
+  // 真实环境验收：主笔每轮写完，在隐藏的浏览器里打开成品页面检查一遍（新建时勾选）
+  pageCheck?: boolean;
   budgetStep?: number;
   // 没有沙箱时，接口模型要跑命令得你同意；点过「这次运行里都允许」就记在这里
   allowModelCommands?: boolean;
@@ -227,7 +229,7 @@ export function markInterrupted(run: RunV2): string[] {
   return hit;
 }
 
-export function newRun(init: Pick<RunV2, 'id' | 'params' | 'workspace' | 'templateId' | 'templateHash' | 'roles'> & { budgetUsd?: number }, t: Template): RunV2 {
+export function newRun(init: Pick<RunV2, 'id' | 'params' | 'workspace' | 'templateId' | 'templateHash' | 'roles'> & { budgetUsd?: number; pageCheck?: boolean }, t: Template): RunV2 {
   const run: RunV2 = { v: 2, ...init, budgetStep: init.budgetUsd, nodes: {}, loops: {}, done: false, costUsd: 0, decisions: [] };
   for (const s of order(t)) nodeOf(run, s.id);
   for (const l of allLoops(t)) iterOf(run, l.loop);

@@ -92,6 +92,8 @@ export async function agent(
     if (!call.quiet) ctx.desk.progress(ctx.run, { stage: stage.id, label, kind, text, at: new Date().toISOString() });
   };
   ev('start', `${label}：${model}${call.resume ? '（续接会话）' : ''}`);
+  // 第一次交代任务时说清楚环境里能做什么、不能做什么；续接的会话里已经说过了
+  if (!call.resume) call = { ...call, prompt: call.prompt + envNote(ctx) };
   // 只读的积木看仓库本身；要写、要跑命令的，以及要看改动的（复核）在工作区里
   const { inWorkspace, quiet: _quiet, ...rest } = call;
   const cwd = call.access === 'write' || inWorkspace ? ctx.ws.workPath() : ctx.ws.sourcePath();
@@ -112,6 +114,14 @@ export async function agent(
     if (typeof e?.costUsd === 'number') await charge(e.costUsd);
     throw e;
   }
+}
+
+// 告诉模型这次运行的环境。没有浏览器这件事不说清楚，方案里就会写出做不到的验收要求，复核又因为没法验证而一直判不通过
+function envNote(ctx: Ctx): string {
+  const lines = ['这里没有可以由你操作的浏览器，也不能启动任何带界面的程序。'];
+  if (ctx.run.pageCheck) lines.push('这次运行开启了真实环境验收：每轮改完，Gavel 会在隐藏的浏览器里打开入口页面（index.html），收集控制台报错、检查手机宽度下有没有横向溢出，结果会交给复核。它只做「打开页面」这一步，不会点击和输入。');
+  lines.push(`需要在真实界面里才能确认的事（${ctx.run.pageCheck ? '点击、输入等交互流程，以及上面没有覆盖到的显示效果' : '页面实际显示效果、交互流程、浏览器控制台有没有报错'}）：做规划时不要把它列成必须由模型完成的步骤或验收项；做复核时把这类项标成 manual（待人工验收），不要因为自己没法验证就判成 fail。`);
+  return `\n\n## 运行环境\n${lines.map((l) => `- ${l}`).join('\n')}`;
 }
 
 // 会拉起图形界面的命令：浏览器和驱动浏览器的工具、macOS 的 open / osascript、直接执行 .app 里的程序、Linux / Windows 的打开命令

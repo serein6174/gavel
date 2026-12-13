@@ -1,4 +1,4 @@
-import ReactMarkdown from 'react-markdown';
+import ReactMarkdown, { defaultUrlTransform } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
 // 定稿方案里的来源标注【甲】【乙】【新增】渲染成小标：先替换成特殊链接，再由 a 组件接管
@@ -13,6 +13,8 @@ export function Markdown({ text }: { text: string }) {
     <div className="md">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
+        // 验收截图是直接嵌在文档里的图片：默认会被当成不安全的地址去掉，这里放行图片的 data 地址
+        urlTransform={(url, key) => (key === 'src' && url.startsWith('data:image/') ? url : defaultUrlTransform(url))}
         components={{
           a: ({ href, children }) => {
             if (href?.startsWith('#src-')) {

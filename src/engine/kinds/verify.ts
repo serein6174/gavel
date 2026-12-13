@@ -3,7 +3,8 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { readDocText } from '../../doc-text.ts';
 import { renderPrompt } from '../../packs/types.ts';
-import { attemptDir, iterOf, nodeOf, outputFile, type Attempt } from '../../state.ts';
+import { attemptDir, finalAttempt, iterOf, nodeOf, outputFile, type Attempt } from '../../state.ts';
+import { order } from '../../template/validate.ts';
 import { addTodo } from '../../todos.ts';
 import { agent, alignWorkspace, ask, decide, feedbackLoop, goBack, inputVars, pending, promptText, read, restoreWorkspace, stageById, typeOf, type Ctx, type KindHandler } from '../ctx.ts';
 import type { StageSpec } from '../../template/types.ts';
@@ -62,7 +63,10 @@ export const verify: KindHandler = {
       if ((size += body.length) > 200_000) { texts.push(`## ${f}\n（太长，没有放进来，请直接读文件）`); continue; }
       texts.push(`## ${f}\n${body}`);
     }
-    const vars = { ...(await inputVars(ctx, stage)), base: ws.ref.baseSha, files: texts.join('\n\n') || '（没有改动任何文档）' };
+    const vars: Record<string, string> = { ...(await inputVars(ctx, stage)), base: ws.ref.baseSha, files: texts.join('\n\n') || '（没有改动任何文档）' };
+    // 主笔那一步做过真实环境验收的话，结果交给复核当证据
+    const exec = order(ctx.t).filter((s) => s.kind === 'execute').map((s) => finalAttempt(run, s.id)).find((x) => typeof x?.meta?.pageCheck === 'string');
+    if (exec) vars.inputs = `${vars.inputs}\n\n## 真实环境验收的结果\n${exec.meta!.pageCheck}`;
     const r = await agent(ctx, stage, a, `verify-${a.n}`, stage.role!, {
       // 要能跑测试就得给写权限；跑完把它留下的任何痕迹清掉
       access: canRun ? 'write' : 'read',

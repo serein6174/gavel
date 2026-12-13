@@ -212,3 +212,44 @@ test('主笔认为修不了：不改稿，先出卡让你决定；你给了决�
   assert.match(fixes[1].prompt, /放宽到两页/);
   assert.ok(!desk.notices.some((n) => n.text === '本轮没有产生改动'));
 });
+
+test('运行环境说明：没有浏览器时让复核把验不了的项标成待人工验收；勾选真实环境验收后，结果交给复核、截图上确认卡', async () => {
+  const { setPageChecker } = await import('../../src/page-check.ts');
+  const MANUAL = { verdict: 'pass', summary: '逻辑都对，界面要人看。', items: [{ id: 'R1', title: '有结论', status: 'pass', evidence: '第一节' }, { id: 'R2', title: '手机上好用', status: 'manual', evidence: '没有浏览器，无法验证' }], issues: [] };
+
+  // 没勾选：只有环境说明
+  let folder = makeFolder();
+  let script = useFakeWith(() => docs([MANUAL]));
+  let run = await createRun(folder, '写一页年度方案', 'doc-quick');
+  let desk = new ScriptedDesk({ answers: [Y('主笔产出'), Y('复核结论'), Y('将成稿放回文件夹')] });
+  await drive(run, desk);
+  assert.ok(desk.exhausted && run.done, 'manual 的项不算不通过');
+  let calls = readCalls(script);
+  assert.match(calls[0].prompt, /\n\n## 运行环境\n- 这里没有可以由你操作的浏览器[\s\S]*做复核时把这类项标成 manual（待人工验收）/);
+  assert.doesNotMatch(calls[0].prompt, /真实环境验收/);
+  assert.deepEqual(desk.cards[0].artifacts.map((a) => a.label), ['方案.md', '完整改动', '执行日志']);
+
+  // 勾选了：主笔写完自动查一次页面
+  const seen: string[] = [];
+  setPageChecker(async (file, outDir, sizes) => {
+    seen.push(file);
+    const views = sizes.map((s) => { const f = join(outDir, `page-${s.width}.png`); writeFileSync(f, 'png'); return { ...s, file: f, overflow: s.width === 375, scrollWidth: s.width === 375 ? 412 : s.width }; });
+    return { errors: ['Uncaught TypeError: x is not a function'], views };
+  });
+  try {
+    folder = makeFolder();
+    writeFileSync(join(folder, 'index.html'), '<h1>方案</h1>');
+    script = useFakeWith(() => docs([MANUAL]));
+    run = await createRun(folder, '写一页年度方案', 'doc-quick', {}, { pageCheck: true });
+    desk = new ScriptedDesk({ answers: [Y('主笔产出'), Y('复核结论'), Y('将成稿放回文件夹')] });
+    await drive(run, desk);
+    assert.ok(desk.exhausted && run.done);
+    assert.equal(seen[0], join(run.workspace.path, 'index.html'));
+    calls = readCalls(script);
+    assert.match(calls[0].prompt, /这次运行开启了真实环境验收/);
+    const verify = calls.find((c) => c.system.includes('你是复核编辑'))!;
+    assert.match(verify.prompt, /## 真实环境验收的结果\nGavel 在隐藏的浏览器里打开了 index\.html[\s\S]*控制台报错 1 条：\n  - Uncaught TypeError[\s\S]*手机宽度（375px）：有横向溢出，内容宽 412px/);
+    assert.deepEqual(desk.cards[0].artifacts.map((a) => a.label), ['方案.md', '真实环境验收', '完整改动', '执行日志']);
+    assert.ok(desk.notices.some((n) => n.level === 'warn' && n.text === '真实环境验收：控制台报错 1 条，手机宽度有横向溢出'));
+  } finally { setPageChecker(undefined); }
+});

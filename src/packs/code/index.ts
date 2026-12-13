@@ -94,14 +94,14 @@ const verifySchema = {
       type: 'array',
       items: {
         type: 'object', additionalProperties: false, required: ['id', 'title', 'status', 'evidence'],
-        properties: { id: { type: 'string' }, title: { type: 'string' }, status: { type: 'string', enum: ['pass', 'issue', 'fail'] }, evidence: { type: 'string' } },
+        properties: { id: { type: 'string' }, title: { type: 'string' }, status: { type: 'string', enum: ['pass', 'issue', 'fail', 'manual'] }, evidence: { type: 'string' } },
       },
     },
     issues: { type: 'array', items: { type: 'string' } },
   },
 } as const;
 
-const MARK: Record<string, string> = { pass: '✅', issue: '⚠️', fail: '❌' };
+const MARK: Record<string, string> = { pass: '✅', issue: '⚠️', fail: '❌', manual: '👤 待人工验收' };
 
 function renderVerify(v: any): string {
   return `# 复核报告：${v.verdict === 'pass' ? '通过' : '不通过'}

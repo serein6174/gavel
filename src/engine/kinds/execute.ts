@@ -3,6 +3,8 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { renderPrompt } from '../../packs/types.ts';
 import { attemptDir, nodeOf, outputFile } from '../../state.ts';
+import { checkPage, describeCheck } from '../../page-check.ts';
+import { readFile } from 'node:fs/promises';
 import { agent, ask, decide, editCopy, goBack, humanAttempt, inputVars, nextName, pending, promptText, read, takeEdit, type KindHandler } from '../ctx.ts';
 
 // 修复轮的规矩，不管模板用的是哪份提示词都带上
@@ -61,12 +63,26 @@ export const execute: KindHandler = {
     const blocked = !!node.feedback && !committed && BLOCKED.test(r.text);
     a.meta = { changed: !!committed, ...(blocked ? { blocked: r.text.replace(BLOCKED, '').trim().slice(0, 6000) } : {}) };
 
+    // 真实环境验收（新建时勾选了才做）：在隐藏的浏览器里打开成品页面，结果给复核当证据，截图给用户看
+    let pageReport: string | undefined;
+    if (run.pageCheck) {
+      const checked = await checkPage(ws.workPath(), dir);
+      const text = checked.ok ? describeCheck(checked.entry.slice(ws.workPath().length + 1), checked.result) : `真实环境验收没有做成：${checked.reason}。`;
+      // 给人看的那份带截图（图直接嵌在文档里），给模型的只有文字
+      const shots = checked.ok ? await Promise.all(checked.result.views.map(async (v) => `### ${v.name}（${v.width}px）\n\n![${v.name}](data:image/png;base64,${(await readFile(v.file)).toString('base64')})`)) : [];
+      pageReport = join(dir, 'page-check.md');
+      await writeFile(pageReport, `# 真实环境验收\n\n${text}\n\n${shots.join('\n\n')}\n`);
+      await writeFile(join(dir, 'page-check.txt'), text);
+      a.meta = { ...a.meta, pageCheck: text };
+      desk.notice(run, checked.ok && !checked.result.errors.length && !checked.result.views.some((v) => v.overflow) ? 'ok' : 'warn', checked.ok ? `真实环境验收：控制台报错 ${checked.result.errors.length} 条${checked.result.views.filter((v) => v.overflow).map((v) => `，${v.name}宽度有横向溢出`).join('')}` : text);
+    }
+
     const log = join(dir, 'exec-log.md');
     await writeFile(log, `${before}\n\n# 第 ${round} 轮${node.feedback ? '（修复复核问题）' : ''}\n\n${r.text}\n`);
     const patch = join(dir, ctx.pack.types.changeset.file);
     await writeFile(patch, await ws.diff());
     // 改动集的哈希就是版本号
-    return { outputs: { main: { file: patch, hash: await ws.head() }, log }, sessionId: own ? r.sessionId : node.session };
+    return { outputs: { main: { file: patch, hash: await ws.head() }, log, ...(pageReport ? { page: pageReport } : {}) }, sessionId: own ? r.sessionId : node.session };
   },
 
   async gate(ctx, stage) {
@@ -83,6 +99,7 @@ export const execute: KindHandler = {
         artifacts: [
           // 写文档时把成稿本身摆在最前面，比看差异舒服
           ...previews.map((f) => ({ kind: 'markdown' as const, label: f, path: join(ctx.ws.workPath(), f) })),
+          ...('page' in a.outputs ? [{ kind: 'markdown' as const, label: '真实环境验收', path: outputFile(ctx.run, a, 'page') }] : []),
           { kind: 'diff', label: '完整改动', path: outputFile(ctx.run, a, 'main') },
           { kind: 'markdown', label: '执行日志', path: outputFile(ctx.run, a, 'log') },
         ],

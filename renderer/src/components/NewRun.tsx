@@ -38,6 +38,8 @@ export function NewRun({ onCreated, onManage }: { onCreated: (id: string) => voi
   }, [templateId, rolesKey, !!template]);
 
   const budgetText = budget[templateId];
+  // 真实环境验收：记在本机，下次默认沿用
+  const [pageCheck, setPageCheck] = useState(() => { try { return localStorage['gavel.pageCheck'] === '1'; } catch { return false; } });
   const budgetBad = budgetText !== undefined && budgetText.trim() !== '' && !(Number(budgetText) > 0);
   const blocked = !!template?.error || check.errors.length > 0 || budgetBad;
   const ready = !busy && !blocked && !!template && !!repo.trim() && !!request.trim();
@@ -54,7 +56,7 @@ export function NewRun({ onCreated, onManage }: { onCreated: (id: string) => voi
         await api.initWorkspace(repo, templateId);
       }
       // 上限留空就是不限（传 0）；没动过输入框就用模板里写的
-      onCreated(await api.newRun(repo, request, templateId, roles, { params: params[templateId], budgetUsd: budgetText === undefined ? undefined : budgetText.trim() ? Number(budgetText) : 0 }));
+      onCreated(await api.newRun(repo, request, templateId, roles, { params: params[templateId], budgetUsd: budgetText === undefined ? undefined : budgetText.trim() ? Number(budgetText) : 0, pageCheck }));
     } catch (e: any) {
       setError(clean(e));
       setBusy(false);
@@ -119,6 +121,11 @@ export function NewRun({ onCreated, onManage }: { onCreated: (id: string) => voi
                 <input aria-label="花费上限" inputMode="decimal" placeholder="不限" className={`mt-1 w-full text-ink ${small} py-1.5`} value={budgetText ?? (template.budgetUsd ? String(template.budgetUsd) : '')}
                   onChange={(e) => setBudget({ ...budget, [templateId]: e.target.value })} />
                 {budgetBad && <span className="mt-1 block text-bad">请输入数字，例如 5</span>}
+              </label>
+              <label className="flex items-start gap-2 text-xs text-mute" title="只支持可以直接打开的静态页面（工作区里有 index.html）">
+                <input type="checkbox" aria-label="真实环境验收" className="mt-0.5" checked={pageCheck}
+                  onChange={(e) => { setPageCheck(e.target.checked); try { localStorage['gavel.pageCheck'] = e.target.checked ? '1' : '0'; } catch { /* 存不了就只管这一次 */ } }} />
+                <span><span className="text-ink">真实环境验收</span>　做的是网页时勾选：每轮改完，在隐藏的浏览器里打开页面，检查控制台报错和手机宽度下的排版，并把截图放到确认卡上。</span>
               </label>
             </div>
           </>

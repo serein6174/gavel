@@ -106,7 +106,7 @@ export class RunManager {
     else this.timers.set(id, setTimeout(send, 80));
   }
 
-  async create(repo: string, request: string, templateId: string, roles: Record<string, string>, opts?: { params?: Record<string, string>; budgetUsd?: number }): Promise<string> {
+  async create(repo: string, request: string, templateId: string, roles: Record<string, string>, opts?: { params?: Record<string, string>; budgetUsd?: number; pageCheck?: boolean }): Promise<string> {
     const s = await createRun(repo, request, templateId, roles, opts);
     const t = await runTemplate(s);
     const chat: ChatMsg[] = order(t)[0]?.kind === 'chat' ? [{ who: 'me', text: request }] : [];

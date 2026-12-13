@@ -3,11 +3,12 @@ import { useState } from 'react';
 interface Verify {
   verdict: 'pass' | 'fail';
   summary: string;
-  items: { id: string; title: string; status: 'pass' | 'issue' | 'fail'; evidence: string }[];
+  items: { id: string; title: string; status: 'pass' | 'issue' | 'fail' | 'manual'; evidence: string }[];
   issues: string[];
 }
 
-const MARK = { pass: ['✓', 'text-accent'], issue: ['!', 'text-warn'], fail: ['✗', 'text-bad'] } as const;
+// manual：复核没法验证、要人来确认的项
+const MARK = { pass: ['✓', 'text-accent'], issue: ['!', 'text-warn'], fail: ['✗', 'text-bad'], manual: ['☐', 'text-ink'] } as const;
 
 export function VerifyView({ data }: { data: Verify }) {
   const [open, setOpen] = useState<string | null>(null);
@@ -19,7 +20,7 @@ export function VerifyView({ data }: { data: Verify }) {
         <div className="flex items-center gap-3">
           <span className={`text-xl font-semibold ${pass ? 'text-accent' : 'text-bad'}`}>{pass ? '复核通过' : '复核不通过'}</span>
           <span className="ml-auto text-xs text-mute">
-            <span className="text-accent">✓ {count('pass')}</span>　<span className="text-warn">! {count('issue')}</span>　<span className="text-bad">✗ {count('fail')}</span>
+            <span className="text-accent">✓ {count('pass')}</span>　<span className="text-warn">! {count('issue')}</span>　<span className="text-bad">✗ {count('fail')}</span>{count('manual') > 0 && <>　<span className="text-ink">☐ 待你验收 {count('manual')}</span></>}
           </span>
         </div>
         <p className="mt-2 text-sm leading-relaxed">{data.summary}</p>

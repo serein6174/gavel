@@ -10,5 +10,5 @@
 - 事实和数字：和文件夹里的材料对不上、或没有出处却写得很肯定的，id 用 F1、F2…
 - 额外发现的问题（前后矛盾、读者看不懂、明显的废话和重复），id 用 X1、X2…
 
-status：pass 已满足；issue 有瑕疵但不阻塞；fail 未满足或有错误。
-有任何 fail 时 verdict 必须为 fail。issues 里写给主笔的可执行修改要求。
+status：pass 已满足；issue 有瑕疵但不阻塞；manual 以你现有的条件无法验证、需要人来确认（见下面的运行环境）；fail 未满足或有错误。
+有任何 fail 时 verdict 必须为 fail。issues 里写给主笔的可执行修改要求。manual 的项不算 fail，也不要写进 issues。

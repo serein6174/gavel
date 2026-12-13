@@ -40,7 +40,9 @@ async function scenario(name: string, chat: (string | null)[], answers: Scripted
   if (name === 'default-happy') assert.deepEqual(desk.notices.filter((n) => n.text.startsWith('揭晓：')).map((n) => n.text), ['揭晓：方案 A 是 claude，方案 B 是 codex']);
 }
 
-const fixHead = (c: any) => (typeof c?.prompt === 'string' && c.prompt.startsWith('复核发现了以下问题') ? { ...c, prompt: c.prompt.split('\n')[0] } : c);
+// 经批准的变化：每次交代任务时末尾多一段「运行环境」的说明，对照时去掉
+const noEnv = (c: any) => (typeof c?.prompt === 'string' ? { ...c, prompt: c.prompt.split('\n\n## 运行环境')[0] } : c);
+const fixHead = (c0: any) => { const c = noEnv(c0); return typeof c?.prompt === 'string' && c.prompt.startsWith('复核发现了以下问题') ? { ...c, prompt: c.prompt.split('\n')[0] } : c; };
 
 test('默认五步：一路通过（对照旧引擎基线）', () =>
   scenario('default-happy', ['再想想', null], [

@@ -6,7 +6,9 @@ import { callAgent, killAll } from '../src/agents.ts';
 import type { Answer } from '../src/desk.ts';
 import { docxToHtml, isDocx } from '../src/doc-text.ts';
 import { convertLegacy } from '../src/legacy.ts';
+import { setPageChecker } from '../src/page-check.ts';
 import { fetchPrices } from '../src/pricing.ts';
+import { checkPageInWindow } from './page-check.ts';
 import { quotas } from '../src/quota.ts';
 import { CLI_NAMES, cleanApiModel, cleanCliModels, cleanProvider, modelInfo, modelNames, providerAliases, type ApiModel, type ApiProvider } from '../src/models.ts';
 import { codePack } from '../src/packs/code/index.ts';
@@ -59,7 +61,7 @@ function guardPath(p: string): string {
 ipcMain.handle('runs:list', () => manager.list());
 ipcMain.handle('quota:get', () => quotas());
 ipcMain.handle('models:list', () => modelNames().map((name) => ({ name, tools: !!modelInfo(name)?.tools })));
-ipcMain.handle('runs:new', async (_e, repo: string, request: string, templateId: string, roles: Record<string, string>, opts?: { params?: Record<string, string>; budgetUsd?: number }) => {
+ipcMain.handle('runs:new', async (_e, repo: string, request: string, templateId: string, roles: Record<string, string>, opts?: { params?: Record<string, string>; budgetUsd?: number; pageCheck?: boolean }) => {
   const id = await manager.create(repo, request, templateId, roles, opts);
   // 记住这个模板上次用的模型，下次新建时默认选上
   await rememberRoles(templateId, roles);
@@ -253,6 +255,7 @@ ipcMain.handle('apiModels:test', async (_e, name: string) => {
 ipcMain.handle('env:check', (_e, ping: boolean) => checkEnv(ping));
 
 app.whenReady().then(async () => {
+  setPageChecker(checkPageInWindow);
   if (hidden) app.dock?.hide();
   // 开发模式下没有应用包，Dock 图标要自己设
   else if (!app.isPackaged) app.dock?.setIcon(ICON);

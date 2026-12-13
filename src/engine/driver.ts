@@ -27,7 +27,7 @@ export const handlers: Record<Kind, KindHandler> = { chat, parallel, judge, exec
 export async function createRun(
   repoArg: string, request: string, templateId = 'default', roles: Record<string, string> = {},
   // params：模板里除需求之外的参数；budgetUsd：花费上限，不给就用模板里写的
-  opts: { params?: Record<string, string>; budgetUsd?: number } = {},
+  opts: { params?: Record<string, string>; budgetUsd?: number; pageCheck?: boolean } = {},
 ): Promise<RunV2> {
   if (!request.trim()) throw new Error('需求不能为空');
   const dir = templateDir(templateId);
@@ -55,7 +55,7 @@ export async function createRun(
 
   const id = newRunId();
   const workspace = t.pack.workspace === 'folder' ? await createFolderWorkspace(repoArg, id) : await createGitWorkspace(repoArg, id);
-  const run = newRun({ id, params, workspace, templateId, templateHash: t.hash, roles: bound, budgetUsd }, t);
+  const run = newRun({ id, params, workspace, templateId, templateHash: t.hash, roles: bound, budgetUsd, ...(opts.pageCheck ? { pageCheck: true } : {}) }, t);
   // 模板整份拷进运行目录：之后改模板不影响这次运行。先拷模板再存状态，中途被杀也不会留下没有模板的运行
   await cp(dir, templateDirOf(id), { recursive: true });
   await saveRun(run);
