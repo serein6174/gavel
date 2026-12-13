@@ -55,12 +55,13 @@ export async function checkEnv(ping: boolean): Promise<EnvCheck[]> {
       if (code !== 0) throw new Error(output.trim() || `命令退出（${code}）`);
       r.version = output.trim();
       if (agent === 'codex') {
-        const status = await runCli('codex', ['login', 'status']);
-        if (status.code !== 0) {
-          r.error = status.output.trim().slice(0, 300) || '无法确认 Codex 登录状态';
+        // 看输出说了什么，不看退出码：老版本没有这个子命令时也是退出码 0，只打一行报错
+        const text = (await runCli('codex', ['login', 'status'])).output.trim().slice(0, 300);
+        if (/not logged in|logged out|未登录/i.test(text)) {
+          r.error = text;
           return r;
         }
-        r.loginStatus = status.output.trim().slice(0, 300);
+        r.loginStatus = /logged in/i.test(text) ? text : '无法确认登录状态，可点「测试登录」确认';
       }
       if (ping) {
         const res = await callAgent({ agent, cwd: homedir(), access: 'none', prompt: '只回复两个字：在线' });

@@ -11,6 +11,9 @@ const running = new Set<ChildProcess>();
 onKillAll(() => { for (const c of running) killTree(c); });
 
 let cached: Promise<boolean> | undefined;
+// Windows 上按「codex 命令 + 工作目录」记住试跑结果：成功的一直有效，失败的过一阵再试（中途装好、修好也能恢复）
+const probes = new Map<string, { at: number; ok: Promise<boolean> }>();
+const RETRY_MS = 10 * 60_000;
 
 const windowsProfile = ['sandbox', '--include-managed-config', '--permission-profile', ':workspace', '--'];
 const marker = 'GAVEL_WINDOWS_SANDBOX_OK';
@@ -26,10 +29,19 @@ export function sandboxAvailable(cwd = process.cwd()): Promise<boolean> {
   if (process.env.GAVEL_NO_SANDBOX) return Promise.resolve(false);
   if (isWin) {
     // 在实际工作目录里启动与执行时相同的沙箱。CLI 存在或支持 --help 都不足以证明它能启动。
-    return runSandboxed(cwd, `Write-Output '${marker}'`, 10_000).then(
-      ({ code, output }) => code === 0 && output.split(/\r?\n/).some((line) => line.trim() === marker),
-      () => false,
-    );
+    const key = `${commands.codex}\0${cwd}`;
+    const hit = probes.get(key);
+    if (hit && Date.now() - hit.at < RETRY_MS) return hit.ok;
+    const entry = {
+      at: Date.now(),
+      ok: runSandboxed(cwd, `Write-Output '${marker}'`, 10_000).then(
+        ({ code, output }) => code === 0 && output.split(/\r?\n/).some((line) => line.trim() === marker),
+        () => false,
+      ),
+    };
+    entry.ok.then((ok) => { if (ok) entry.at = Infinity; });
+    probes.set(key, entry);
+    return entry.ok;
   }
   return (cached ??= promisify(execFile)(commands.codex, ['sandbox', '--help'], { timeout: 15000 }).then(
     ({ stdout }) => /sandbox/i.test(stdout),

@@ -23,7 +23,8 @@ test('通过同一个 CLI 检测版本、启动登录并重新读取认证状态
         case '--version': console.log('codex-cli fixture'); break;
         case 'login': fs.writeFileSync(state, ''); break;
         case 'login status':
-          if (fs.existsSync(state)) console.log('Logged in using ChatGPT');
+          if (process.env.FAKE_CODEX_OLD) console.error("error: unrecognized subcommand 'status'");
+          else if (fs.existsSync(state)) console.log('Logged in using ChatGPT');
           else { console.error('Not logged in'); process.exitCode = 1; }
           break;
         default: process.exitCode = 2;
@@ -50,6 +51,15 @@ test('通过同一个 CLI 检测版本、启动登录并重新读取认证状态
     const after = (await checkEnv(false)).find(({ agent }) => agent === 'codex');
     assert.equal(after?.error, undefined);
     assert.equal(after?.loginStatus, 'Logged in using ChatGPT');
+    // 老版本没有 login status：不当成不可用，只说确认不了
+    if (!windows) {
+      process.env.FAKE_CODEX_OLD = '1';
+      try {
+        const old = (await checkEnv(false)).find(({ agent }) => agent === 'codex');
+        assert.equal(old?.error, undefined);
+        assert.match(old?.loginStatus ?? '', /无法确认登录状态/);
+      } finally { delete process.env.FAKE_CODEX_OLD; }
+    }
   } finally {
     Object.assign(commands, previous);
     await rm(dir, { recursive: true, force: true });
