@@ -1,5 +1,5 @@
 // 流程图：顶上细细的一条，只说结构和走到哪了。每一步一个小框，循环用虚线圈起来。
-// 只读，由模板算出来。
+// 结构由模板算出来，不能拖。新建运行时可以直接在图上给每个角色选模型，这时每一步画得大一些。
 import type { OutlineNode, RunStatus, StageView } from '../../../src/view.ts';
 
 type Stage = Extract<OutlineNode, { type: 'stage' }>;
@@ -15,9 +15,16 @@ export interface FlowLive {
   onView?: (id: string) => void;
 }
 
+// 新建运行时：在图上选模型
+export interface FlowPick {
+  roles: Record<string, string>;
+  models: { name: string }[];
+  onPick: (role: string, model: string) => void;
+}
+
 const GATE: Record<string, string> = { always: '', 'on-issue': '有问题才叫你', auto: '自动' };
 
-function StageBox({ n, live, roles }: { n: Stage; live?: FlowLive; roles?: Record<string, string> }) {
+function StageBox({ n, live, pick }: { n: Stage; live?: FlowLive; pick?: FlowPick }) {
   const view = live?.stages.find((s) => s.id === n.id);
   const status = view?.status;
   const isCurrent = live?.current === n.id;
@@ -28,12 +35,36 @@ function StageBox({ n, live, roles }: { n: Stage; live?: FlowLive; roles?: Recor
   const clickable = !!live?.onView && n.kind !== 'deliver' && (status === 'final' || status === 'stale' || status === 'awaiting' || isCurrent);
 
   // 谁来做：运行时写模型名，只看模板时写角色名
-  const names = n.roleIds.map((r, i) => live?.roles[r] ?? roles?.[r] ?? n.roles[i]);
+  const names = n.roleIds.map((r, i) => live?.roles[r] ?? n.roles[i]);
   const who = n.kind === 'run' ? '' : n.kind === 'deliver' ? '你'
     : n.kind === 'chat' ? `你 + ${names[0] ?? ''}`
     : names.join(n.kind === 'parallel' ? ' ∥ ' : '、');
   const gate = status === 'stale' ? '要重跑' : waiting ? (live?.status === 'chat' ? '等你回复' : '等你') : GATE[n.gate];
   const sub = [who, n.kind === 'execute' && !live ? '能改文件' : '', gate].filter(Boolean).join(' · ');
+
+  // 选模型的时候：框大一些，每个角色一行，下拉框和框一样宽
+  if (pick) {
+    return (
+      <div data-stage={n.id} className={`shrink-0 rounded-[10px] border border-accent-dim bg-bg px-3 pb-2.5 pt-2 ${n.roleIds.length ? 'w-[146px]' : 'min-w-[92px]'}`}>
+        <div className="text-[14px] font-medium">{n.name}</div>
+        {n.kind === 'run' && n.note && <div className="truncate font-mono text-[11px] text-mute" title={n.note}>{n.note}</div>}
+        {n.kind === 'deliver' && <div className="text-xs text-mute">你来决定</div>}
+        {n.roleIds.map((r, i) => (
+          <label key={r} className="mt-1.5 block">
+            {n.roleIds.length > 1 && <span className="mb-0.5 block text-[11px] text-mute">{n.roles[i]}</span>}
+            <span className="relative block">
+              <select data-role-select={r} aria-label={n.roles[i]} className="w-full cursor-pointer appearance-none truncate rounded-md border border-line bg-bg py-1 pl-2 pr-6 text-[13px] outline-none hover:border-accent-dim focus:border-ink"
+                value={pick.roles[r] ?? ''} onChange={(e) => pick.onPick(r, e.target.value)}>
+                {pick.models.map((m) => <option key={m.name} value={m.name}>{m.name}</option>)}
+              </select>
+              <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[10px] text-mute">▾</span>
+            </span>
+          </label>
+        ))}
+        {(GATE[n.gate] || n.kind === 'chat') && <div className="mt-1.5 text-[11.5px] text-mute">{[n.kind === 'chat' ? '和你对话' : '', GATE[n.gate]].filter(Boolean).join(' · ')}</div>}
+      </div>
+    );
+  }
 
   return (
     <div data-stage={n.id} title={clickable ? '查看这一步的产出' : undefined} onClick={() => clickable && live!.onView!(n.id)}
@@ -58,8 +89,7 @@ const Line = () => (
 );
 
 // tone：图画在什么底色上，循环的说明文字要用同样的底色盖住虚线
-// roles：还没开始运行时，各个角色打算用哪个模型（新建页选了之后图上跟着显示）
-export function Flow({ outline, live, roles, tone = 'bg', className = '' }: { outline: OutlineNode[]; live?: FlowLive; roles?: Record<string, string>; tone?: 'bg' | 'soft'; className?: string }) {
+export function Flow({ outline, live, pick, tone = 'bg', className = '' }: { outline: OutlineNode[]; live?: FlowLive; pick?: FlowPick; tone?: 'bg' | 'soft'; className?: string }) {
   const names = new Map<string, string>();
   const collect = (ns: OutlineNode[]) => ns.forEach((c) => (c.type === 'stage' ? names.set(c.id, c.name) : collect(c.children)));
   collect(outline);
@@ -67,7 +97,7 @@ export function Flow({ outline, live, roles, tone = 'bg', className = '' }: { ou
     nodes.map((n, i) => (
       <div key={n.id} className="flex items-center">
         {i > 0 && <Line />}
-        {n.type === 'stage' ? <StageBox n={n} live={live} roles={roles} /> : (
+        {n.type === 'stage' ? <StageBox n={n} live={live} pick={pick} /> : (
           <div data-loop={n.id} className="relative flex shrink-0 items-center rounded-[11px] border border-dashed border-accent-dim px-2 pb-3.5 pt-2">
             {render(n.children)}
             <span className={`absolute -bottom-2 left-2.5 whitespace-nowrap px-1.5 text-[11px] text-mute ${tone === 'soft' ? 'bg-panel2' : 'bg-bg'}`}>
@@ -80,7 +110,7 @@ export function Flow({ outline, live, roles, tone = 'bg', className = '' }: { ou
   if (!outline.length) return null;
   return (
     <div className={`overflow-x-auto ${className}`}>
-      <div className="flex w-max items-center pb-2">{render(outline)}</div>
+      <div className="mx-auto flex w-max items-center pb-2">{render(outline)}</div>
     </div>
   );
 }

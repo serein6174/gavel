@@ -98,26 +98,11 @@ export function NewRun({ onCreated, onManage }: { onCreated: (id: string) => voi
         {template && !template.error && (
           <>
             {template.description && <p className="mt-2.5 text-[13px] text-mute">{template.description}</p>}
-            <div className="mt-2.5 rounded-xl bg-panel2 px-4 pb-3 pt-4">
-              <Flow outline={template.outline ?? []} tone="soft" roles={roles} />
+            {/* 流程图比上面的输入框宽：每一步里要放得下选模型的下拉框，所以向两边伸出去 */}
+            <div className="relative left-1/2 mt-2.5 w-[min(1060px,calc(100vw-300px))] -translate-x-1/2 rounded-xl bg-panel2 px-5 pb-3 pt-5">
+              <Flow outline={template.outline ?? []} tone="soft" pick={{ roles, models, onPick: (r, m) => setPicked({ ...picked, [templateId]: { ...picked[templateId], [r]: m } }) }} />
             </div>
-
-            {/* 谁来做：每个角色一格，地方给够 */}
-            <div className="mb-2 mt-6 flex items-center gap-2.5"><b className="font-semibold">谁来做</b><span className="text-xs text-mute">每个角色用哪个模型</span></div>
-            <div className="grid grid-cols-3 gap-2.5">
-              {template.roles.map((r) => (
-                <label key={r.name} className="block rounded-[10px] border border-line px-3 pb-2 pt-2 focus-within:border-accent-dim">
-                  <span className="block text-xs text-mute">{r.label}</span>
-                  <span className="relative mt-0.5 block">
-                    <select data-role-select={r.name} aria-label={r.label} className="w-full cursor-pointer appearance-none truncate bg-transparent py-0.5 pr-5 text-[14px] outline-none"
-                      value={roles[r.name]} onChange={(e) => setPicked({ ...picked, [templateId]: { ...picked[templateId], [r.name]: e.target.value } })}>
-                      {models.map((m) => <option key={m.name} value={m.name}>{m.name}</option>)}
-                    </select>
-                    <span className="pointer-events-none absolute right-0 top-1/2 -translate-y-1/2 text-xs text-mute">▾</span>
-                  </span>
-                </label>
-              ))}
-            </div>
+            <p className="mt-1.5 text-xs text-mute">每一步用哪个模型，直接在图上选。</p>
             {check.errors.map((x) => <p key={x} className="mt-2 text-xs text-bad">{x}</p>)}
             {check.warnings.map((x) => <p key={x} className="mt-2 text-xs text-warn">{x}</p>)}
 
