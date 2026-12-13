@@ -107,6 +107,7 @@ export interface ProviderView {
   baseUrl: string;
   keyEnv: string;
   vendor?: string;
+  currency?: 'CNY';
   // id：发给接口的模型名；name：自己起的显示名称；alias：选模型时实际看到的名字（重名时前面带服务商）
   models: { id: string; name?: string; alias: string; priceIn?: number; priceOut?: number; priceCached?: number }[];
   key: 'saved' | 'env' | 'none';

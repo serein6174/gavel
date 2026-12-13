@@ -390,6 +390,12 @@ test('API 服务商：一把密钥下面挂多个模型；重名时前面带上A
   assert.equal(modelInfo('快的')!.api!.model, 'deepseek-v4-chat-0926');
   assert.throws(() => cleanProvider({ name: 'a', baseUrl: 'https://x/v1', models: [{ id: 'm', name: 'a b' }] }), /显示名称/);
 
+  // 人民币标价的服务商：折成美元再记
+  registerApiModels([], [{ ...named, currency: 'CNY', models: [{ id: 'm9', priceIn: 7.2, priceOut: 36, priceCached: 0.72 }] }]);
+  const cny = modelInfo('m9')!.api!;
+  assert.deepEqual([cny.priceIn, cny.priceOut, cny.priceCached].map((x) => Math.round(x! * 1000) / 1000), [1, 5, 0.1]);
+  assert.equal(cleanProvider({ name: 'a', baseUrl: 'https://x/v1', currency: 'CNY' }).currency, 'CNY');
+
   registerApiModels([], [a, b]);
   try {
     assert.deepEqual(modelNames(), ['claude', 'codex', 'gemini', '聚合/m1', 'm2', 'Corp Gateway/m1', 'Corp Gateway/codex']);

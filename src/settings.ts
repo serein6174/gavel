@@ -15,6 +15,8 @@ export interface Settings {
   geminiPath?: string;
   // 命令行代理下面额外可选的模型，比如 { claude: ['opus', 'sonnet'] }
   cliModels?: CliModels;
+  // 1 美元合多少人民币：人民币标价的服务商折成美元时用，不写按 7.2
+  usdCny?: number;
   claudeConfigDir?: string;
   // 旧版设置：按固定五阶段选的默认模型，读到时换算成默认模板的角色
   defaultAgents?: AgentAssign;
@@ -52,7 +54,7 @@ export function applySettings(s: Settings) {
   if (s.codexPath) commands.codex = s.codexPath;
   if (s.geminiPath) commands.gemini = s.geminiPath;
   if (s.claudeConfigDir) process.env.CLAUDE_CONFIG_DIR = s.claudeConfigDir;
-  registerApiModels(s.apiModels, s.apiProviders, s.cliModels);
+  registerApiModels(s.apiModels, s.apiProviders, s.cliModels, s.usdCny && s.usdCny > 0 ? s.usdCny : undefined);
 }
 
 export async function rememberRoles(templateId: string, roles: Record<string, string>) {

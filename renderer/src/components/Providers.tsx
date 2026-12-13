@@ -27,17 +27,22 @@ export function Providers() {
   const saveDraft = () => run(async () => {
     const d = draft!;
     const old = list.find((p) => p.name === d.original);
-    await api.saveProvider({ name: d.name, baseUrl: d.baseUrl, keyEnv: d.keyEnv, vendor: d.vendor || undefined, models: old?.models.map(({ alias: _a, ...m }) => m) ?? [] }, d.key || undefined, d.original);
+    await api.saveProvider({ name: d.name, baseUrl: d.baseUrl, keyEnv: d.keyEnv, vendor: d.vendor || undefined, currency: old?.currency, models: old?.models.map(({ alias: _a, ...m }) => m) ?? [] }, d.key || undefined, d.original);
     setDraft(null);
   });
   const setModels = (p: ProviderView, ids: string[]) => run(() => api.saveProvider({
-    name: p.name, baseUrl: p.baseUrl, keyEnv: p.keyEnv, vendor: p.vendor,
+    name: p.name, baseUrl: p.baseUrl, keyEnv: p.keyEnv, vendor: p.vendor, currency: p.currency,
     models: ids.map((id) => p.models.find((m) => m.id === id) ?? { id }).map(({ id, name, priceIn, priceOut, priceCached }: any) => ({ id, name, priceIn, priceOut, priceCached })),
   }));
   // 给模型起一个显示名称；留空或和原名一样就是不起
   const renameModel = (p: ProviderView, id: string, name: string) => run(() => api.saveProvider({
-    name: p.name, baseUrl: p.baseUrl, keyEnv: p.keyEnv, vendor: p.vendor,
+    name: p.name, baseUrl: p.baseUrl, keyEnv: p.keyEnv, vendor: p.vendor, currency: p.currency,
     models: p.models.map(({ alias: _a, ...m }) => (m.id === id ? { ...m, name: name.trim() || undefined } : m)),
+  }));
+  // 这个服务商的价格是按美元还是人民币标的
+  const toggleCurrency = (p: ProviderView) => run(() => api.saveProvider({
+    name: p.name, baseUrl: p.baseUrl, keyEnv: p.keyEnv, vendor: p.vendor, currency: p.currency === 'CNY' ? undefined : 'CNY',
+    models: p.models.map(({ alias: _a, ...m }) => m),
   }));
   const addModel = (p: ProviderView, id: string) => { if (id.trim() && !p.models.some((m) => m.id === id.trim())) setModels(p, [...p.models.map((m) => m.id), id.trim()]); };
   const pull = async (p: ProviderView) => {
@@ -105,6 +110,7 @@ export function Providers() {
                 </div>
                 <button className={`${btn} text-mute hover:text-ink`} onClick={() => { setError(''); setMore(!!p.vendor || p.key === 'env'); setDraft({ original: p.name, name: p.name, baseUrl: p.baseUrl, keyEnv: p.keyEnv, vendor: p.vendor ?? '', key: '' }); }}>修改</button>
                 <button className={`${btn} text-mute hover:text-bad`} onClick={() => { if (confirm(`删除API 服务商「${p.name}」及其下的 ${p.models.length} 个模型？已选用这些模型的角色需要重新选择。`)) run(() => api.removeProvider(p.name)); }}>删除</button>
+                <button className={`${btn} text-mute hover:text-ink`} title="这个服务商的价格按什么货币标价。人民币会按汇率折成美元计入花费" onClick={() => toggleCurrency(p)}>计价：{p.currency === 'CNY' ? '人民币' : '美元'}</button>
                 <button className={`${btn} border border-accent-dim hover:bg-panel2`} disabled={got === 'busy' || p.key === 'none'} onClick={() => pull(p)}>{got === 'busy' ? '拉取中…' : '拉取模型'}</button>
               </div>
 

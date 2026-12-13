@@ -63,6 +63,8 @@ export interface ApiProvider {
   keyEnv: string;
   keyEnc?: string;
   vendor?: string;
+  // 下面这些价格是用什么货币写的；不写就是美元。国内平台多数按人民币标价
+  currency?: 'CNY';
   // id：发给接口的模型名；name：自己起的名字，选模型时显示它（不写就用 id）
   models: { id: string; name?: string; priceIn?: number; priceOut?: number; priceCached?: number }[];
 }
@@ -77,7 +79,10 @@ export function providerAliases(providers: ApiProvider[], taken: Iterable<string
 }
 
 // 设置变了就重新登记一遍。list 是老格式（一个模型一条），providers 是API 服务商
-export function registerApiModels(list: ApiModel[] = [], providers: ApiProvider[] = [], cliModels: CliModels = {}) {
+// 人民币标价的折成美元时用的汇率（1 美元合多少人民币）；设置里可以改
+export const DEFAULT_USD_CNY = 7.2;
+
+export function registerApiModels(list: ApiModel[] = [], providers: ApiProvider[] = [], cliModels: CliModels = {}, usdCny = DEFAULT_USD_CNY) {
   models.clear();
   for (const m of BUILTIN) {
     models.set(m.name, m);
@@ -92,7 +97,9 @@ export function registerApiModels(list: ApiModel[] = [], providers: ApiProvider[
     p.models.forEach((m, i) => {
       const name = aliases.get(p)![i];
       if (models.has(name)) return;
-      models.set(name, { name, vendor: p.vendor ?? p.name, tools: false, api: { name, baseUrl: p.baseUrl, model: m.id, keyEnv: p.keyEnv, keyEnc: p.keyEnc, vendor: p.vendor ?? p.name, priceIn: m.priceIn, priceCached: m.priceCached, priceOut: m.priceOut } });
+      // 花费在内部统一按美元记：人民币标价的先折算
+      const usd = (x?: number) => (x === undefined || p.currency !== 'CNY' ? x : x / usdCny);
+      models.set(name, { name, vendor: p.vendor ?? p.name, tools: false, api: { name, baseUrl: p.baseUrl, model: m.id, keyEnv: p.keyEnv, keyEnc: p.keyEnc, vendor: p.vendor ?? p.name, priceIn: usd(m.priceIn), priceCached: usd(m.priceCached), priceOut: usd(m.priceOut) } });
     });
   }
 }
@@ -147,5 +154,5 @@ export function cleanProvider(p: Partial<ApiProvider>): ApiProvider {
     if (m.name && (m.name.length > 40 || /[\s/]/.test(m.name))) throw new Error(`模型 ${m.id} 的显示名称不能超过 40 个字，不能带空格和 /`);
     for (const k of ['priceIn', 'priceOut', 'priceCached'] as const) if (m[k] !== undefined && !(Number(m[k]) >= 0)) throw new Error(`模型 ${m.id} 的价格要填不小于 0 的数字`);
   }
-  return { name, baseUrl, keyEnv, ...(p.keyEnc ? { keyEnc: p.keyEnc } : {}), ...((p.vendor ?? '').trim() ? { vendor: p.vendor!.trim() } : {}), models: list };
+  return { name, baseUrl, keyEnv, ...(p.keyEnc ? { keyEnc: p.keyEnc } : {}), ...((p.vendor ?? '').trim() ? { vendor: p.vendor!.trim() } : {}), ...(p.currency === 'CNY' ? { currency: 'CNY' as const } : {}), models: list };
 }
