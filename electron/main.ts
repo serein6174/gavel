@@ -9,6 +9,7 @@ import { convertLegacy } from '../src/legacy.ts';
 import { setPageChecker } from '../src/page-check.ts';
 import { fetchPrices } from '../src/pricing.ts';
 import { checkPageInWindow } from './page-check.ts';
+import { startBrowserHost } from './browser-host.ts';
 import { quotas } from '../src/quota.ts';
 import { CLI_NAMES, cleanApiModel, cleanCliModels, cleanProvider, modelInfo, modelNames, providerAliases, type ApiModel, type ApiProvider } from '../src/models.ts';
 import { codePack } from '../src/packs/code/index.ts';
@@ -256,6 +257,7 @@ ipcMain.handle('env:check', (_e, ping: boolean) => checkEnv(ping));
 
 app.whenReady().then(async () => {
   setPageChecker(checkPageInWindow);
+  await startBrowserHost().catch(() => { /* 起不来就没有浏览器工具，不影响别的 */ });
   if (hidden) app.dock?.hide();
   // 开发模式下没有应用包，Dock 图标要自己设
   else if (!app.isPackaged) app.dock?.setIcon(ICON);

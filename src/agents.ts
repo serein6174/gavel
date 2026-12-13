@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { callApi } from './api-agent.ts';
 import { callFake } from './fake-agent.ts';
+import { browserBridge, closeBrowser } from './browser-tools.ts';
 import { modelInfo, type CliName } from './models.ts';
 import { noteClaudeRateLimit } from './quota.ts';
 import { HOME } from './store.ts';
@@ -37,6 +38,8 @@ export interface AgentCall {
   runCommandNote?: string;
   // 能跑命令但不许改文件（复核）
   noFileWrites?: boolean;
+  // 可以用浏览器工具（用户勾选了真实环境验收）：给的是这次调用的会话名，页面状态在几次工具调用之间保留
+  browser?: string;
 }
 
 export interface AgentResult {
@@ -61,7 +64,16 @@ export function killAll() {
   for (const k of killers) k();
 }
 
+// 工具服务连回 Gavel 要用的环境变量
+const bridgeEnv = (b: { url: string; token: string }, c: AgentCall) => ({ GAVEL_BRIDGE_URL: b.url, GAVEL_BRIDGE_TOKEN: b.token, GAVEL_BRIDGE_SESSION: c.browser!, GAVEL_BRIDGE_CWD: c.cwd });
+
 export async function callAgent(c: AgentCall): Promise<AgentResult> {
+  // 用过浏览器的调用，结束时把它开的页面关掉
+  if (c.browser) return callAgentInner(c).finally(() => closeBrowser(c.browser!));
+  return callAgentInner(c);
+}
+
+async function callAgentInner(c: AgentCall): Promise<AgentResult> {
   if (process.env.GAVEL_FAKE_AGENTS) return callFake(c);
   const m = modelInfo(c.agent);
   // 命令行代理：「claude/opus」这样的名字是同一个命令行换了模型
@@ -142,6 +154,12 @@ async function callClaude(c: AgentCall): Promise<AgentResult> {
   if (c.schema) args.push('--json-schema', JSON.stringify(c.schema));
   if (c.resume) args.push('--resume', c.resume);
   if (c.model) args.push('--model', c.model);
+  // 浏览器工具：挂上 Gavel 的本地工具服务。只用这一个，不带用户自己配的；只读步骤里要单独放行
+  const bridge = c.browser ? browserBridge() : undefined;
+  if (bridge) {
+    args.push('--mcp-config', JSON.stringify({ mcpServers: { gavel: { command: 'node', args: [bridge.server], env: bridgeEnv(bridge, c) } } }), '--strict-mcp-config');
+    if (c.access !== 'write') args.push('--allowedTools', 'mcp__gavel__*');
+  }
 
   let result: any;
   let sessionId: string | undefined;
@@ -177,6 +195,12 @@ async function callCodex(c: AgentCall): Promise<AgentResult> {
       args.push('--output-schema', sf);
     }
     if (c.model) args.push('-m', c.model);
+    // 浏览器工具。codex 无界面模式下默认拒绝没声明只读的工具，所以明确写成放行；服务起不来就报错，别悄悄缺席
+    const bridge = c.browser ? browserBridge() : undefined;
+    if (bridge) {
+      args.push('-c', 'mcp_servers.gavel.command="node"', '-c', `mcp_servers.gavel.args=[${JSON.stringify(bridge.server)}]`, '-c', 'mcp_servers.gavel.default_tools_approval_mode="approve"', '-c', 'mcp_servers.gavel.required=true');
+      for (const [k, v] of Object.entries(bridgeEnv(bridge, c))) args.push('-c', `mcp_servers.gavel.env.${k}=${JSON.stringify(v)}`);
+    }
     args.push('-');
     const prompt = c.system && !c.resume ? `${c.system}\n\n---\n\n${c.prompt}` : c.prompt;
 
@@ -190,6 +214,7 @@ async function callCodex(c: AgentCall): Promise<AgentResult> {
         const it = ev.item ?? {};
         if (ev.type === 'item.started' && it.type === 'command_execution') c.onEvent?.('cmd', short(it.command, 80));
         else if (ev.type === 'item.completed' && it.type === 'agent_message') c.onEvent?.('text', short(it.text, 300));
+        else if (ev.type === 'item.started' && it.type === 'mcp_tool_call') c.onEvent?.('tool', `${it.tool} ${short(it.arguments?.path ?? it.arguments?.selector ?? it.arguments?.script ?? '', 60)}`);
         else if (ev.type === 'item.completed' && it.type === 'file_change') c.onEvent?.('file', `${short(it.changes?.map((x: any) => x.path).join(', '), 80)}`);
       } else if (ev.type === 'turn.failed' || ev.type === 'error') failure = short(ev.error?.message ?? ev.message ?? ev, 500);
     });

@@ -469,3 +469,28 @@ test('向服务商查价格：模型列表自带价格的直接用；网关的�
     assert.equal(await fetchPrices(base, 'k'), null);
   } finally { srv.close(); }
 });
+
+test('接口模型的浏览器工具：勾选了才给；模型调用时替它执行，结果接回对话；路径出不了工作目录', async () => {
+  const { setBrowserHost } = await import('../../src/browser-tools.ts');
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'gavel-browse-')));
+  writeFileSync(join(dir, 'index.html'), '<h1>你好</h1>');
+  const seen: string[] = [];
+  const noop = async () => '';
+  setBrowserHost({ ...{ eval: noop, click: noop, type: noop, screenshot: noop, console: noop }, open: async (s, file, w, h) => { seen.push(`${s}|${file}|${w}x${h}`); return '已打开'; }, close: async (s) => { seen.push(`close ${s}`); } });
+  try {
+    requests.length = 0;
+    replies = [toolCall('b1', 'browser_open', { path: 'index.html', width: 375 }), toolCall('b2', 'browser_open', { path: '../outside.html' }), '页面打得开。'];
+    const r = await call({ cwd: dir, access: 'read', browser: 'sess-1' });
+    assert.equal(r.text, '页面打得开。');
+    assert.ok(requests[0].body.tools.some((t: any) => t.function.name === 'browser_click'));
+    assert.deepEqual(seen, [`sess-1|${join(dir, 'index.html')}|375x860`, 'close sess-1']);
+    const toolMsgs = requests[2].body.messages.filter((m: any) => m.role === 'tool').map((m: any) => m.content);
+    assert.equal(toolMsgs[0], '已打开');
+    assert.match(toolMsgs[1], /^出错：找不到|^出错：只能访问工作目录里面的内容/);
+
+    requests.length = 0;
+    replies = ['好'];
+    await call({ cwd: dir, access: 'read' });
+    assert.ok(!requests[0].body.tools.some((t: any) => t.function.name.startsWith('browser_')), '没勾选就没有浏览器工具');
+  } finally { setBrowserHost(undefined); }
+});

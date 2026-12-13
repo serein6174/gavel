@@ -121,3 +121,53 @@ console.log(JSON.stringify({ type: 'result', session_id: 'sess-1', result: '好'
     if (saved.fake) process.env.GAVEL_FAKE_AGENTS = saved.fake;
   }
 });
+
+test('浏览器工具：claude 和 codex 调用时挂上 Gavel 的工具服务，只读步骤单独放行；没勾选就不挂', async () => {
+  const { setBrowserHost } = await import('../../src/browser-tools.ts');
+  const dir = mkdtempSync(join(tmpdir(), 'gavel-mcp-'));
+  // 冒充命令行：记下收到的参数，回一句话
+  const fake = (name: string, lines: string) => {
+    const bin = join(dir, name);
+    writeFileSync(bin, `#!/usr/bin/env node
+const fs = require('fs'); fs.readFileSync(0);
+fs.writeFileSync(${JSON.stringify(join(dir, `${name}.args.json`))}, JSON.stringify(process.argv.slice(2)));
+${lines}
+`);
+    chmodSync(bin, 0o755);
+    return bin;
+  };
+  const saved = { fake: process.env.GAVEL_FAKE_AGENTS, claude: commands.claude, codex: commands.codex };
+  delete process.env.GAVEL_FAKE_AGENTS;
+  commands.claude = fake('claude', `console.log(JSON.stringify({ type: 'result', session_id: 's', result: '好' }));`);
+  commands.codex = fake('codex', `const o = process.argv[process.argv.indexOf('-o') + 1]; fs.writeFileSync(o, '好');`);
+  const closed: string[] = [];
+  const noop = async () => '';
+  setBrowserHost({ open: noop, eval: noop, click: noop, type: noop, screenshot: noop, console: noop, close: async (s) => { closed.push(s); } }, { url: 'http://127.0.0.1:1', token: 'tok', server: '/x/gavel-browser-mcp.mjs' });
+  const args = (name: string): string[] => JSON.parse(readFileSync(join(dir, `${name}.args.json`), 'utf8'));
+  try {
+    await callAgent({ agent: 'claude', cwd: dir, access: 'read', prompt: 'x', browser: 'run-verify-1' });
+    const a = args('claude');
+    const cfg = JSON.parse(a[a.indexOf('--mcp-config') + 1]);
+    assert.deepEqual(cfg.mcpServers.gavel, { command: 'node', args: ['/x/gavel-browser-mcp.mjs'], env: { GAVEL_BRIDGE_URL: 'http://127.0.0.1:1', GAVEL_BRIDGE_TOKEN: 'tok', GAVEL_BRIDGE_SESSION: 'run-verify-1', GAVEL_BRIDGE_CWD: dir } });
+    assert.ok(a.includes('--strict-mcp-config'));
+    assert.equal(a[a.indexOf('--allowedTools') + 1], 'mcp__gavel__*');
+    assert.deepEqual(closed, ['run-verify-1'], '调用结束后把它开的页面关掉');
+
+    // 可写的步骤已经全部放行，不用再单独放行
+    await callAgent({ agent: 'claude', cwd: dir, access: 'write', prompt: 'x', browser: 's2' });
+    assert.ok(args('claude').includes('--mcp-config') && !args('claude').includes('--allowedTools'));
+    // 没勾选：不挂
+    await callAgent({ agent: 'claude', cwd: dir, access: 'read', prompt: 'x' });
+    assert.ok(!args('claude').includes('--mcp-config'));
+
+    await callAgent({ agent: 'codex', cwd: dir, access: 'read', prompt: 'x', browser: 's3' });
+    const c = args('codex');
+    for (const want of ['mcp_servers.gavel.command="node"', 'mcp_servers.gavel.args=["/x/gavel-browser-mcp.mjs"]', 'mcp_servers.gavel.default_tools_approval_mode="approve"', 'mcp_servers.gavel.required=true', 'mcp_servers.gavel.env.GAVEL_BRIDGE_SESSION="s3"', 'mcp_servers.gavel.env.GAVEL_BRIDGE_TOKEN="tok"']) assert.ok(c.includes(want), want);
+    await callAgent({ agent: 'codex', cwd: dir, access: 'read', prompt: 'x' });
+    assert.ok(!args('codex').some((x) => x.startsWith('mcp_servers')));
+  } finally {
+    commands.claude = saved.claude; commands.codex = saved.codex;
+    if (saved.fake) process.env.GAVEL_FAKE_AGENTS = saved.fake;
+    setBrowserHost(undefined);
+  }
+});

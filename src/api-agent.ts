@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import type { AgentCall, AgentResult } from './agents.ts';
 import type { ApiModel } from './models.ts';
 import { describeTool, READ_TOOLS, RUN_TOOL, runTool, WRITE_TOOLS } from './api-tools.ts';
+import { BROWSER_TOOLS, browserAvailable, isBrowserTool, runBrowserTool } from './browser-tools.ts';
 import { HOME } from './store.ts';
 
 type Msg =
@@ -42,7 +43,9 @@ export async function callApi(c: AgentCall, m: ApiModel, signal?: AbortSignal): 
   const canWrite = c.access === 'write' && !c.noFileWrites;
   const canRun = c.access === 'write' && !!c.runCommand;
   let useTools = c.access !== 'none';
-  const tools = [...READ_TOOLS, ...(canWrite ? WRITE_TOOLS : []), ...(canRun ? [RUN_TOOL] : [])];
+  // 浏览器工具：用户勾选了真实环境验收，宿主又提供得了浏览器时才给
+  const browser = c.browser && browserAvailable() ? BROWSER_TOOLS.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: { type: 'object', properties: t.properties, required: t.required } } })) : [];
+  const tools = [...READ_TOOLS, ...(canWrite ? WRITE_TOOLS : []), ...(canRun ? [RUN_TOOL] : []), ...browser];
   if (!messages.length) {
     const about = !useTools ? '' : [
       canWrite
@@ -197,6 +200,13 @@ export async function callApi(c: AgentCall, m: ApiModel, signal?: AbortSignal): 
             : typeof a.command !== 'string' || !a.command.trim() ? '出错：要给出 command'
             : await c.runCommand!(a.command, a.timeout_sec).catch((e) => `出错：${e?.message ?? e}`);
           messages.push({ role: 'tool', tool_call_id: t.id, content: result });
+          continue;
+        }
+        if (browser.length && isBrowserTool(t.function.name)) {
+          let a: any = {};
+          try { a = JSON.parse(t.function.arguments || '{}'); } catch { /* 参数不是 JSON：按空参数处理，工具自己会报缺什么 */ }
+          c.onEvent?.('tool', `${t.function.name} ${String(a.path ?? a.selector ?? a.script ?? '').slice(0, 60)}`);
+          messages.push({ role: 'tool', tool_call_id: t.id, content: await runBrowserTool(c.browser!, c.cwd, t.function.name, a) });
           continue;
         }
         result = await runTool(c.cwd, t.function.name, t.function.arguments, canWrite);
