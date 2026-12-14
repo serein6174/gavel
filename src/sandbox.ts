@@ -1,3 +1,4 @@
+import { withoutApiKeys } from './api-credentials.ts';
 // 在沙箱里执行一条命令：借用 codex 命令行自带的沙箱（不经过任何模型，不需要登录，不花钱）。
 // 沙箱里只能写当前目录和临时目录，不能联网；读不受限制。
 // Windows 通过 Codex 的原生沙箱和内置工作区权限配置执行。
@@ -43,7 +44,7 @@ export function sandboxAvailable(cwd = process.cwd()): Promise<boolean> {
     probes.set(key, entry);
     return entry.ok;
   }
-  return (cached ??= promisify(execFile)(commands.codex, ['sandbox', '--help'], { timeout: 15000 }).then(
+  return (cached ??= promisify(execFile)(commands.codex, ['sandbox', '--help'], { timeout: 15000, env: withoutApiKeys() }).then(
     ({ stdout }) => /sandbox/i.test(stdout),
     () => false,
   ));

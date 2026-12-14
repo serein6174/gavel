@@ -1,3 +1,5 @@
+import { assertApiUrl, registerApiKeyNames } from './api-credentials.ts';
+
 // 可用的模型：三个命令行代理是内置的，走接口的模型在设置里登记。角色绑定时按名字找。
 export interface ApiModel {
   // 绑定角色时用的名字
@@ -95,6 +97,7 @@ export function providerAliases(providers: ApiProvider[], taken: Iterable<string
 export const DEFAULT_USD_CNY = 7.2;
 
 export function registerApiModels(list: ApiModel[] = [], providers: ApiProvider[] = [], cliModels: CliModels = {}, usdCny = DEFAULT_USD_CNY) {
+  registerApiKeyNames([...list, ...providers].map((entry) => entry.keyEnv));
   models.clear();
   for (const m of BUILTIN) {
     models.set(m.name, m);
@@ -133,7 +136,7 @@ export function cleanApiModel(m: Partial<ApiModel>): ApiModel {
   if (!/^[a-z0-9][a-z0-9._-]{0,39}$/.test(name)) throw new Error('名字只能用小写字母、数字、点、- 和 _，不超过 40 个字符');
   if (BUILTIN.some((b) => b.name === name)) throw new Error(`${name} 是自带的命令行代理，换一个名字`);
   const baseUrl = (m.baseUrl ?? '').trim();
-  if (!/^https?:\/\/\S+$/.test(baseUrl)) throw new Error('接口地址要以 http:// 或 https:// 开头，比如 https://api.deepseek.com/v1');
+  assertApiUrl(baseUrl);
   const model = (m.model ?? '').trim();
   if (!model) throw new Error('要填发给接口的模型名');
   const price = (v: unknown, what: string) => {
@@ -159,7 +162,7 @@ export function cleanProvider(p: Partial<ApiProvider>): ApiProvider {
   const name = (p.name ?? '').trim();
   if (!name || name.length > 40 || name.includes('/')) throw new Error('API 服务商要有一个名称，不超过 40 个字，不能带 /');
   const baseUrl = (p.baseUrl ?? '').trim().replace(/\/+$/, '');
-  if (!/^https?:\/\/\S+$/.test(baseUrl)) throw new Error('接口地址要以 http:// 或 https:// 开头，比如 https://api.deepseek.com/v1');
+  assertApiUrl(baseUrl);
   const slug = name.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'PROVIDER';
   const keyEnv = (p.keyEnv ?? '').trim() || `GAVEL_KEY_${slug}`;
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(keyEnv)) throw new Error('环境变量名只能用字母、数字和下划线');

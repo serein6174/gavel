@@ -1,3 +1,4 @@
+import { apiCredential, apiFetch, setSavedKeyDecryptor } from '../src/api-credentials.ts';
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, safeStorage, shell } from 'electron';
 import { existsSync, statSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -185,27 +186,18 @@ ipcMain.handle('file:preview', async (_e, p: string) => {
 ipcMain.handle('file:write', (_e, p: string, content: string) => writeFile(guardPath(p), content));
 ipcMain.handle('shell:open', (_e, p: string) => shell.openPath(guardPath(p)));
 ipcMain.handle('settings:get', async () => {
-  const { apiModels: _apiModels, ...rest } = await loadSettings();
+  const { apiModels: _apiModels, apiProviders: _apiProviders, ...rest } = await loadSettings();
   return { ...rest, env: { claudeConfigDir: process.env.CLAUDE_CONFIG_DIR } };
 });
 // 设置页只管这几项。其余的（记住的模型选择、允许过的命令、接口模型）各有各的入口，这里不碰，免得用页面上的旧值盖掉
 ipcMain.handle('settings:save', async (_e, s: Settings) => {
   const now = await loadSettings();
   await saveSettings({ ...now, claudePath: s.claudePath, codexPath: s.codexPath, geminiPath: s.geminiPath, claudeConfigDir: s.claudeConfigDir, cliModels: cleanCliModels(s.cliModels) });
-  unlockKeys(await loadSettings());
 });
-
-// 在桌面版里填的密钥用系统钥匙串加密后存进设置文件；用的时候解开，放进这个进程的环境变量里
-function unlockKeys(s: Settings) {
-  for (const m of [...(s.apiModels ?? []), ...(s.apiProviders ?? [])]) {
-    if (!m.keyEnc) continue;
-    try { process.env[m.keyEnv] = safeStorage.decryptString(Buffer.from(m.keyEnc, 'base64')); } catch { /* 换了机器或钥匙串变了：解不开，界面会显示没有密钥 */ }
-  }
-}
 
 const apiView = (m: ApiModel): ApiModelView => {
   const { keyEnc, ...rest } = m;
-  return { ...rest, key: process.env[m.keyEnv] ? (keyEnc ? 'saved' : 'env') : 'none' };
+  return { ...rest, key: apiCredential(m)?.source ?? 'none' };
 };
 
 // 把新填的密钥加密存起来
@@ -218,7 +210,7 @@ function encryptKey(key: string): string {
 
 const providerView = (p: ApiProvider, aliases: string[]): ProviderView => {
   const { keyEnc, models: list, ...rest } = p;
-  return { ...rest, models: list.map((m, i) => ({ ...m, alias: aliases[i] })), key: process.env[p.keyEnv] ? (keyEnc ? 'saved' : 'env') : 'none' };
+  return { ...rest, models: list.map((m, i) => ({ ...m, alias: aliases[i] })), key: apiCredential(p)?.source ?? 'none' };
 };
 
 ipcMain.handle('providers:list', async () => {
@@ -235,7 +227,6 @@ ipcMain.handle('providers:save', async (_e, input: Partial<ApiProvider>, key?: s
   if (list.some((x) => x.name === p.name && x !== old)) throw new Error(`已存在名为 ${p.name} 的 API 服务商`);
   if (key?.trim()) p.keyEnc = encryptKey(key);
   await saveSettings({ ...s, apiProviders: old ? list.map((x) => (x === old ? p : x)) : [...list, p] });
-  unlockKeys(await loadSettings());
   // 有模型还没有价格：顺手向服务商查一次，查不到就算了
   if (p.models.some((m) => m.priceIn === undefined && !m.priceManual)) await syncPrices(p.name).catch(() => null);
 });
@@ -244,7 +235,7 @@ async function syncPrices(name: string): Promise<{ count: number; source: string
   const s = await loadSettings();
   const p = (s.apiProviders ?? []).find((x) => x.name === name);
   if (!p) throw new Error(`没有名为 ${name} 的 API 服务商`);
-  const got = await fetchPrices(p.baseUrl, process.env[p.keyEnv]);
+  const got = await fetchPrices(p.baseUrl, apiCredential(p)?.key);
   if (!got) return null;
   let count = 0;
   // 自己填过价格的模型不覆盖
@@ -263,11 +254,11 @@ ipcMain.handle('providers:remove', async (_e, name: string) => {
 ipcMain.handle('providers:models', async (_e, name: string) => {
   const p = ((await loadSettings()).apiProviders ?? []).find((x) => x.name === name);
   if (!p) throw new Error(`没有名为 ${name} 的 API 服务商`);
-  const key = process.env[p.keyEnv];
+  const key = apiCredential(p)?.key;
   if (!key) throw new Error('该 API 服务商未设置密钥');
-  const res = await fetch(`${p.baseUrl}/models`, { headers: { authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(20000) }).catch((e) => { throw new Error(`无法连接 ${p.baseUrl}：${e?.message ?? e}`); });
+  const res = await apiFetch(`${p.baseUrl}/models`, { headers: { authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(20000) }).catch((e) => { throw new Error(`无法连接 ${p.baseUrl}：${e?.message ?? e}`); });
   const body = await res.text();
-  if (!res.ok) throw new Error(`接口返回 ${res.status}：${body.slice(0, 200).replaceAll(key, '***')}`);
+  if (!res.ok) throw new Error(`接口返回 ${res.status}：${body.replaceAll(key, '***').slice(0, 200)}`);
   let data: any;
   try { data = JSON.parse(body); } catch { throw new Error('接口返回的不是 JSON，该 API 服务商可能不支持列出模型，请手动添加'); }
   const ids = (Array.isArray(data) ? data : data.data ?? data.models ?? []).map((m: any) => (typeof m === 'string' ? m : m?.id)).filter((x: unknown): x is string => typeof x === 'string');
@@ -282,7 +273,6 @@ ipcMain.handle('apiModels:save', async (_e, input: Omit<ApiModelView, 'key'>, ke
   const m = cleanApiModel({ ...input, keyEnc: old?.keyEnc });
   if (key?.trim()) m.keyEnc = encryptKey(key);
   await saveSettings({ ...s, apiModels: old ? list.map((x) => (x.name === m.name ? m : x)) : [...list, m] });
-  unlockKeys(await loadSettings());
 });
 ipcMain.handle('apiModels:remove', async (_e, name: string) => {
   const s = await loadSettings();
@@ -311,8 +301,8 @@ app.whenReady().then(async () => {
   // 开发模式下没有应用包，Dock 图标要自己设
   else if (!app.isPackaged) app.dock?.setIcon(ICON);
   await loadLoginEnv();
+  setSavedKeyDecryptor((ciphertext) => safeStorage.decryptString(Buffer.from(ciphertext, 'base64')));
   applySettings(await loadSettings());
-  unlockKeys(await loadSettings());
   setLegacyConverter(convertLegacy);
   await manager.load();
   createWindow();

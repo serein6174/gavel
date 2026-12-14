@@ -1,3 +1,4 @@
+import { apiFetch, assertApiUrl } from './api-credentials.ts';
 // 向服务商自己查模型的价格，不用人去填。
 // 认得两类：模型列表里直接带价格的（OpenRouter 这一类），和 new-api / one-api 一类网关公开的价目接口。
 // 都查不到就返回 null，价格留给用户自己填。
@@ -5,7 +6,7 @@ export interface Price { priceIn: number; priceOut: number; priceCached?: number
 export interface PriceList { source: string; currency?: 'CNY'; prices: Record<string, Price> }
 
 const getJson = async (url: string, headers: Record<string, string> = {}): Promise<any> => {
-  const res = await fetch(url, { headers, signal: AbortSignal.timeout(15000) });
+  const res = await apiFetch(url, { headers, signal: AbortSignal.timeout(15000) });
   if (!res.ok) throw new Error(String(res.status));
   return res.json();
 };
@@ -47,6 +48,7 @@ async function fromGateway(baseUrl: string): Promise<PriceList | null> {
 }
 
 export async function fetchPrices(baseUrl: string, key?: string): Promise<PriceList | null> {
+  assertApiUrl(baseUrl);
   const base = baseUrl.replace(/\/+$/, '');
   const got = (await fromModelList(base, key).catch(() => null)) ?? (await fromGateway(base).catch(() => null));
   if (!got) return null;

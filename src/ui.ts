@@ -1,3 +1,4 @@
+import { withoutApiKeys } from './api-credentials.ts';
 // 终端拍板台：M0 阶段的全部交互都在这里，M1 换成桌面界面。
 import { createInterface, type Interface } from 'node:readline/promises';
 import { spawnSync } from 'node:child_process';
@@ -169,7 +170,7 @@ export async function choose(prompt: string, options: Option[]): Promise<string>
 
 function runInteractive(cmd: string, args: string[]) {
   closeRl();
-  spawnSync(cmd, args, { stdio: 'inherit', shell: false });
+  spawnSync(cmd, args, { stdio: 'inherit', shell: false, env: withoutApiKeys() });
 }
 
 export function editFile(path: string) {

@@ -1,3 +1,4 @@
+import { apiCredential } from '../src/api-credentials.ts';
 // 选模型用到的：能选哪些模型、哪些在这台机器上用得了，以及流程默认的模型用不了时换成谁。
 import { CLI_CATALOG, CLI_NAMES, modelInfo, modelNames } from '../src/models.ts';
 import type { Template } from '../src/template/types.ts';
@@ -27,7 +28,7 @@ export async function listModelChoices(refresh = false): Promise<ModelChoice[]> 
     const m = modelInfo(name);
     const note = codex.get(name)?.isDefault ? 'Codex 推荐' : listed.get(name);
     const label = m?.cli && !m.model ? `${name}（跟随 CLI 默认）` : note ? `${name}（${note}）` : name;
-    const available = m?.cli ? ready.has(m.cli) : !!(m?.api && process.env[m.api.keyEnv]);
+    const available = m?.cli ? ready.has(m.cli) : !!(m?.api && apiCredential(m.api));
     return { name, label, tools: !!m?.tools, available, ...(m?.api && m.api.priceIn === undefined ? { unpriced: true } : {}) };
   });
 }

@@ -12,6 +12,8 @@ import { createRun, drive } from '../../src/engine/driver.ts';
 import { runSandboxed, sandboxAvailable } from '../../src/sandbox.ts';
 import { makeRepo } from './helpers.ts';
 import { ScriptedDesk } from './scripted-desk.ts';
+import { apiCredential, apiFetch, setSavedKeyDecryptor } from '../../src/api-credentials.ts';
+import { collect, spawnTool } from '../../src/platform.ts';
 import { callAgent } from '../../src/agents.ts';
 import { cleanApiModel, cleanProvider, modelInfo, modelNames, providerAliases, registerApiModels } from '../../src/models.ts';
 import { codePack } from '../../src/packs/code/index.ts';
@@ -22,7 +24,7 @@ import { checkBindings, resolveRoles } from '../../src/template/validate.ts';
 const requests: any[] = [];
 let replies: (string | object)[] = [];
 // 想让接口原样返回某个状态码和内容时往这里放
-const raw: { status: number; body: string }[] = [];
+const raw: { status: number; body: string; location?: string }[] = [];
 const server = createServer((req, res) => {
   let body = '';
   req.on('data', (d) => { body += d; });
@@ -33,7 +35,7 @@ const server = createServer((req, res) => {
     // 真的接口报 400 是每次都报：流式那次不认之后，改成一次性返回再试的那次也给同一个结果
     const forced = raw[0];
     if (forced && !(forced.status === 400 && JSON.parse(body).stream)) raw.shift();
-    if (forced) { res.writeHead(forced.status, { 'content-type': 'text/plain' }).end(forced.body); return; }
+    if (forced) { res.writeHead(forced.status, { 'content-type': 'text/plain', ...(forced.location ? { location: forced.location } : {}) }).end(forced.body); return; }
     res.writeHead(200, { 'content-type': 'application/json' });
     // 脚本里放字符串就是普通回复；放对象就原样当作模型的消息（用来模拟「要用工具」）
     const next = replies.shift() ?? '好的';
@@ -65,6 +67,39 @@ test('请求格式、花费统计、续接对话', async () => {
   assert.equal(b.sessionId, a.sessionId);
   assert.deepEqual(requests[1].body.messages.map((m: any) => m.role), ['system', 'user', 'assistant', 'user']);
   assert.equal(requests[1].body.messages[2].content, '第一句');
+});
+
+test('已保存和环境变量中的接口密钥不会进入模型命令的子进程', async () => {
+  setSavedKeyDecryptor(() => 'fake-saved-key');
+  try {
+    assert.deepEqual(apiCredential({ keyEnv: 'TEST_API_KEY', keyEnc: 'encrypted' }), { key: 'fake-saved-key', source: 'saved' });
+    assert.equal(process.env.TEST_API_KEY, 'sk-test');
+    const child = spawnTool(process.execPath, ['-e', 'process.exit(process.env.TEST_API_KEY ? 1 : 0)'], { stdio: 'ignore' });
+    assert.equal((await collect(child, 10_000)).code, 0);
+  } finally {
+    setSavedKeyDecryptor(() => '');
+  }
+});
+
+test('接口密钥不能经远程 HTTP 或重定向发出', async () => {
+  assert.throws(() => cleanProvider({ name: 'plain', baseUrl: 'http://10.0.0.1/v1' }), /必须使用 HTTPS/);
+  assert.throws(() => apiFetch('http://example.com/v1', {}), /必须使用 HTTPS/);
+  const local = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const count = requests.length;
+  raw.push({ status: 307, body: '', location: `${local}/would-leak` });
+  await assert.rejects(apiFetch(`${local}/redirect`, {
+    method: 'POST', body: '{}', headers: { authorization: 'Bearer sk-test' },
+  }));
+  assert.equal(requests.length, count + 1);
+  assert.equal(requests.at(-1).url, '/redirect');
+});
+
+test('接口把密钥回显在正常回复时也会脱敏', async () => {
+  const logFile = join(mkdtempSync(join(tmpdir(), 'gavel-redaction-test-')), 'agent.jsonl');
+  replies = ['开头' + 'x'.repeat(19_960) + 'sk-test'];
+  const result = await call({ logFile });
+  assert.equal(result.text.includes('sk-test'), false);
+  assert.equal(readFileSync(logFile, 'utf8').includes('sk-test'), false);
 });
 
 test('长响应被截断时仍保留可对账的 API 用量', async () => {
@@ -153,7 +188,7 @@ test('登记接口模型时的检查和整理', () => {
     { name: 'my.gpt-4', baseUrl: 'http://127.0.0.1:8000/v1', model: 'gpt', keyEnv: 'MY_KEY', keyEnc: 'abc', vendor: 'openai', priceIn: 2.5, priceOut: 10 });
   assert.throws(() => cleanApiModel({ name: 'claude', baseUrl: 'https://x/v1', model: 'm' }), /claude 是自带的命令行代理/);
   assert.throws(() => cleanApiModel({ name: 'My Model', baseUrl: 'https://x/v1', model: 'm' }), /名字只能用小写字母/);
-  assert.throws(() => cleanApiModel({ name: 'a', baseUrl: 'api.x.com', model: 'm' }), /接口地址要以 http/);
+  assert.throws(() => cleanApiModel({ name: 'a', baseUrl: 'api.x.com', model: 'm' }), /接口地址要以 https/);
   assert.throws(() => cleanApiModel({ name: 'a', baseUrl: 'https://x/v1', model: ' ' }), /要填发给接口的模型名/);
   assert.throws(() => cleanApiModel({ name: 'a', baseUrl: 'https://x/v1', model: 'm', priceIn: 'abc' as any }), /输入价格要填不小于 0 的数字/);
   assert.throws(() => cleanApiModel({ name: 'a', baseUrl: 'https://x/v1', model: 'm', keyEnv: 'bad name' }), /环境变量名只能用/);
@@ -396,11 +431,11 @@ test('没有沙箱时：接口模型要跑命令先问你；可以只允许一�
 test('API 服务商：一把密钥下面挂多个模型；重名时前面带上API 服务商的名字', () => {
   const a = cleanProvider({ name: ' 聚合 ', baseUrl: 'https://a.example/v1/', models: [{ id: 'm1' }, { id: ' m2 ' }, { id: 'm1' }, { id: '' }] });
   assert.deepEqual(a, { name: '聚合', baseUrl: 'https://a.example/v1', keyEnv: 'GAVEL_KEY_PROVIDER', models: [{ id: 'm1' }, { id: 'm2' }] });
-  const b = cleanProvider({ name: 'Corp Gateway', baseUrl: 'http://10.0.0.1/v1', keyEnv: 'LLM_KEY', vendor: 'openai', models: [{ id: 'm1', priceIn: 1, priceOut: 2 }, { id: 'codex' }] });
-  assert.equal(cleanProvider({ name: 'Corp Gateway', baseUrl: 'http://x/v1' }).keyEnv, 'GAVEL_KEY_CORP_GATEWAY');
+  const b = cleanProvider({ name: 'Corp Gateway', baseUrl: 'https://gateway.example/v1', keyEnv: 'LLM_KEY', vendor: 'openai', models: [{ id: 'm1', priceIn: 1, priceOut: 2 }, { id: 'codex' }] });
+  assert.equal(cleanProvider({ name: 'Corp Gateway', baseUrl: 'https://x/v1' }).keyEnv, 'GAVEL_KEY_CORP_GATEWAY');
   assert.throws(() => cleanProvider({ name: '', baseUrl: 'https://x/v1' }), /API 服务商要有一个名称/);
   assert.throws(() => cleanProvider({ name: 'a/b', baseUrl: 'https://x/v1' }), /不能带 \//);
-  assert.throws(() => cleanProvider({ name: 'a', baseUrl: 'x' }), /接口地址要以 http/);
+  assert.throws(() => cleanProvider({ name: 'a', baseUrl: 'x' }), /接口地址要以 https/);
 
   // m1 两边都有，codex 和自带的命令行重名：都带上API 服务商的名字；m2 只有一处，直接用
   assert.deepEqual([...providerAliases([a, b]).values()], [['聚合/m1', 'm2'], ['Corp Gateway/m1', 'Corp Gateway/codex']]);
@@ -422,7 +457,7 @@ test('API 服务商：一把密钥下面挂多个模型；重名时前面带上A
   try {
     assert.deepEqual(modelNames(), ['claude', 'codex', 'gemini', '聚合/m1', 'm2', 'Corp Gateway/m1', 'Corp Gateway/codex']);
     const m = modelInfo('Corp Gateway/m1')!;
-    assert.deepEqual([m.tools, m.vendor, m.api!.model, m.api!.baseUrl, m.api!.keyEnv, m.api!.priceOut], [false, 'openai', 'm1', 'http://10.0.0.1/v1', 'LLM_KEY', 2]);
+    assert.deepEqual([m.tools, m.vendor, m.api!.model, m.api!.baseUrl, m.api!.keyEnv, m.api!.priceOut], [false, 'openai', 'm1', 'https://gateway.example/v1', 'LLM_KEY', 2]);
     assert.equal(modelInfo('m2')!.vendor, '聚合');
     assert.equal(modelInfo('codex')!.tools, true, '自带的命令行不会被同名的接口模型盖掉');
   } finally {

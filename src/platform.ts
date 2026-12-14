@@ -1,3 +1,4 @@
+import { withoutApiKeys } from './api-credentials.ts';
 // 各个系统不一样的地方集中在这里：怎么起一条命令、怎么连子进程一起杀、命令行工具在 Windows 上怎么找。
 // Windows 这部分是照着系统的规则写的，没有在真机上跑过。
 import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
@@ -8,6 +9,7 @@ export const isWin = process.platform === 'win32';
 
 // 用系统的命令解释器执行一整条命令（模板里的跑命令步骤）。单独成组，方便之后连它起的子进程一起杀
 export function spawnShell(command: string, opts: SpawnOptions): ChildProcess {
+  opts = { ...opts, env: withoutApiKeys(opts.env) };
   if (isWin) {
     // /d 不跑自动运行脚本，/s /c 把后面整串当命令；verbatim 让引号原样交给 cmd
     return spawn(process.env.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', `"${command}"`], { ...opts, windowsVerbatimArguments: true, windowsHide: true });
@@ -55,6 +57,7 @@ export const isBatch = (file: string) => /\.(cmd|bat)$/i.test(file);
 
 // 起一个命令行工具（claude、codex）。Windows 上它们常常是 npm 装的 .cmd 包装，要绕一下
 export function spawnTool(cmd: string, args: string[], opts: SpawnOptions): ChildProcess {
+  opts = { ...opts, env: withoutApiKeys(opts.env) };
   if (!isWin) return spawn(cmd, args, opts);
   const file = resolveOnWindows(cmd);
   if (!isBatch(file)) return spawn(file, args, { ...opts, windowsHide: true });

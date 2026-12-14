@@ -1,3 +1,4 @@
+import { apiCredential, apiFetch, assertApiUrl } from './api-credentials.ts';
 // 走接口的模型（兼容 OpenAI 的 chat/completions）。
 // 接口本身只会一问一答：要让它读文件，就由我们在外面转圈——它说要用哪个工具，我们做了把结果给它，直到它给出最终回答。
 // 接口也不记对话，续接靠本地存一份消息记录。
@@ -31,8 +32,10 @@ function parseJson(text: string): unknown {
 }
 
 export async function callApi(c: AgentCall, m: ApiModel, signal?: AbortSignal): Promise<AgentResult> {
-  const key = process.env[m.keyEnv];
+  assertApiUrl(m.baseUrl);
+  const key = apiCredential(m)?.key;
   if (!key) throw new Error(`模型 ${m.name} 需要环境变量 ${m.keyEnv} 里的密钥，现在是空的`);
+  const redact = (text: string) => text.replaceAll(key, '***');
   const emit = (kind: AgentEventKind, message: string) => {
     const text = message.replaceAll(key, '***');
     c.onEvent?.(kind, kind === 'preview' && text.length > 600 ? `…${text.slice(-599)}` : text.slice(0, 600));
@@ -80,7 +83,7 @@ export async function callApi(c: AgentCall, m: ApiModel, signal?: AbortSignal): 
   let stream = true;
   const request = () => {
     const timeout = AbortSignal.timeout(20 * 60 * 1000);
-    return fetch(url, {
+    return apiFetch(url, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
       body: JSON.stringify({
@@ -167,7 +170,7 @@ export async function callApi(c: AgentCall, m: ApiModel, signal?: AbortSignal): 
       });
       res = got.r; body = got.text;
     } catch (e: any) { throw fail(`连不上模型 ${m.name} 的接口（${url}）：${e?.cause?.message ?? e?.message ?? e}`); }
-    if (c.logFile) await appendFile(c.logFile, JSON.stringify({ at: new Date().toISOString(), status: res.status, body: body.slice(0, 20000).replaceAll(key, '***') }) + '\n');
+    if (c.logFile) await appendFile(c.logFile, JSON.stringify({ at: new Date().toISOString(), status: res.status, body: redact(body).replaceAll(JSON.stringify(key).slice(1, -1), '***').slice(0, 20000) }) + '\n');
     // 有的接口不认流式的参数：改回一次性返回再来
     if (res.status === 400 && stream) { stream = false; return post(); }
     return { res, body };
@@ -187,7 +190,7 @@ export async function callApi(c: AgentCall, m: ApiModel, signal?: AbortSignal): 
     if (res.status === 400 && jsonMode && !useTools) { jsonMode = false; ({ res, body } = await post()); }
     if (!res.ok) throw fail(`模型 ${m.name} 的接口返回 ${res.status}：${body.slice(0, 300)}`);
     let data: any;
-    try { data = JSON.parse(body); } catch { throw fail(`模型 ${m.name} 的接口返回的不是 JSON（可能是网关的报错页）：${body.slice(0, 200)}`); }
+    try { data = JSON.parse(body, (_name, value) => typeof value === 'string' ? redact(value) : value); } catch { throw fail(`模型 ${m.name} 的接口返回的不是 JSON（可能是网关的报错页）：${body.slice(0, 200)}`); }
     const u = data.usage ?? {};
     const input = u.prompt_tokens ?? 0;
     const cached = Math.min(input, u.prompt_tokens_details?.cached_tokens ?? u.cached_tokens ?? 0);
@@ -235,14 +238,14 @@ export async function callApi(c: AgentCall, m: ApiModel, signal?: AbortSignal): 
             : await c.runCommand!(a.command, a.timeout_sec).catch((e) => `出错：${e?.message ?? e}`);
           const code = /^退出码 \d+(?:（超时）)?/.exec(result)?.[0];
           if (code) emit('status', `命令结束（${code}）`);
-          messages.push({ role: 'tool', tool_call_id: t.id, content: result });
+          messages.push({ role: 'tool', tool_call_id: t.id, content: redact(result) });
           continue;
         }
         if (browser.length && isBrowserTool(t.function.name)) {
           let a: any = {};
           try { a = JSON.parse(t.function.arguments || '{}'); } catch { /* 参数不是 JSON：按空参数处理，工具自己会报缺什么 */ }
           emit('tool', `${t.function.name} ${String(a.path ?? a.selector ?? a.script ?? '').slice(0, 60)}`);
-          messages.push({ role: 'tool', tool_call_id: t.id, content: await runBrowserTool(c.browser!, c.cwd, t.function.name, a) });
+          messages.push({ role: 'tool', tool_call_id: t.id, content: redact(await runBrowserTool(c.browser!, c.cwd, t.function.name, a)) });
           continue;
         }
         const writing = /^(write|edit)_file$/.test(t.function.name);
@@ -252,7 +255,7 @@ export async function callApi(c: AgentCall, m: ApiModel, signal?: AbortSignal): 
         const wrote = /^(write|edit)_file$/.test(t.function.name) && !result.startsWith('出错');
         if (wrote) emit('file', description);
         else if (writing) emit('status', `写入未完成 · ${description}`);
-        messages.push({ role: 'tool', tool_call_id: t.id, content: result });
+        messages.push({ role: 'tool', tool_call_id: t.id, content: redact(result) });
       }
       if (++rounds >= (canWrite || canRun ? MAX_WRITE_ROUNDS : MAX_TOOL_ROUNDS)) {
         useTools = false;
@@ -273,7 +276,7 @@ export async function callApi(c: AgentCall, m: ApiModel, signal?: AbortSignal): 
   }
   messages.push({ role: 'assistant', content: text });
   await mkdir(join(HOME, 'sessions'), { recursive: true });
-  await writeFile(sessionFile(sessionId), JSON.stringify(messages));
+  await writeFile(sessionFile(sessionId), JSON.stringify(messages, (_name, value) => typeof value === 'string' ? redact(value) : value));
   emit('text', text);
   return { text, structured, sessionId, costUsd, ...(unpriced ? { unpriced } : {}) };
 }
