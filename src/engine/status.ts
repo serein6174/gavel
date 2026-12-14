@@ -60,14 +60,19 @@ export function stageViews(run: RunV2, t: Template): StageView[] {
     else if (node?.attempts.at(-1)?.status === 'running') status = 'running';
     else if (currentAttempt(run, t, s.id)) status = 'awaiting';
     else if (node?.final !== undefined) status = 'stale';
-    const human = s.kind === 'chat' || s.kind === 'deliver';
+    const decision = run.decisionsByStage?.[s.id];
+    const gate = decision === 'manual' ? 'always'
+      : decision === 'finish' || decision === 'auto' ? 'auto'
+      : decision === 'on-issue' ? 'on-issue' : s.gate;
+    const unattendedChat = s.kind === 'chat' && (decision === 'auto' || decision === 'on-issue');
+    const human = (s.kind === 'chat' && !unattendedChat) || (s.kind === 'deliver' && decision !== 'finish');
     const models = s.kind === 'deliver' || s.kind === 'run' ? 0 : (s.roles?.length ?? 1);
     const attempt = status === 'final' ? finalAttempt(run, s.id)
       : status === 'awaiting' ? currentAttempt(run, t, s.id)
       : status === 'running' ? node?.attempts.at(-1) : undefined;
     const reported = blind(s) && status !== 'final' ? undefined : attempt?.reportedModels;
     const roleModels = reported ? { ...(attempt?.roleModels ?? run.roles), ...reported } : attempt?.roleModels;
-    return { id: s.id, name: s.name, kind: s.kind, desc: desc(s), models, human, gate: s.gate, status, roleModels, ...(s.split ? { tasks: subtaskViews(run, s) } : {}) };
+    return { id: s.id, name: s.name, kind: s.kind, desc: decision === 'finish' ? '成果留在工作区' : unattendedChat ? '根据需求生成简报' : desc(s), models, human, gate, status, roleModels, ...(s.split ? { tasks: subtaskViews(run, s) } : {}) };
   });
 }
 

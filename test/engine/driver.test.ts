@@ -241,3 +241,23 @@ test('复核开始前，工作区对齐到要复核的版本', async () => {
   assert.ok(!existsSync(join(run.workspace.path, 'stray.txt')) && !existsSync(join(run.workspace.path, 'untracked.txt')));
   assert.equal(execFileSync('git', ['rev-parse', 'HEAD'], { cwd: run.workspace.path }).toString().trim(), finalAttempt(run, 'exec')!.outputs.main.hash);
 });
+
+test('运行级拍板预设可跨重载，并将成果留在工作区', async () => {
+  const repo = makeRepo();
+  const script = useFakeWith(passOnly);
+  const created = await createRun(repo, '加一个问候函数', 'default', {}, {
+    decisionsByStage: { brief: 'auto', plan: 'auto', review: 'auto', exec: 'on-issue', verify: 'auto', merge: 'finish' },
+  });
+  const run = await loadRun(created.id);
+  const desk = new ScriptedDesk({ answers: [] });
+  await drive(run, desk);
+  assert.ok(run.done);
+  assert.equal(desk.cards.length, 0);
+  assert.match(readCalls(script)[0].prompt, /加一个问候函数/);
+  assert.deepEqual(run.decisions.map((d) => [d.stage, d.action, d.auto]), [
+    ['brief', 'approve', true], ['plan', 'approve', true], ['review', 'approve', true],
+    ['exec', 'approve', true], ['verify', 'accept', true], ['merge', 'finish', true],
+  ]);
+  assert.ok(existsSync(join(run.workspace.path, 'greet.js')));
+  assert.ok(!existsSync(join(repo, 'greet.js')));
+});

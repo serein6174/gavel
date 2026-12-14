@@ -27,12 +27,14 @@ export const chat: KindHandler = {
     // 第一次进来，把输入当作开场白；之前聊过就接着聊，但上游内容变了要告诉模型
     const vars = await inputVars(ctx, stage);
     const opening = stage.inputs.length === 1 ? vars.input1 : vars.inputs;
+    const choice = run.decisionsByStage?.[stage.id];
+    const unattended = choice === 'auto' || choice === 'on-issue';
     let msg: string | null | undefined;
     if (node.data.opening === undefined && !node.session) msg = opening;
     else if (node.data.opening !== undefined && node.data.opening !== opening) msg = `前面的内容有更新，请以这一份为准：\n\n${opening}`;
     else desk.notice(run, 'info', '（继续之前的对话）');
     node.data.opening = opening;
-    for (;;) {
+    while (!unattended) {
       if (msg) {
         // 先取已有的记录再记下这句：没有会话时记录放进系统提示，这句本身作为正文，不能重复
         const system = await context();
@@ -48,9 +50,15 @@ export const chat: KindHandler = {
       if (!msg.trim()) { msg = undefined; continue; }
     }
 
+    const finalize = renderPrompt(promptText(ctx, stage.finalize!), {});
     const r = await agent(ctx, stage, a, 'finalize', stage.role!, {
-      access: 'none', system: node.session ? undefined : await context(),
-      prompt: renderPrompt(promptText(ctx, stage.finalize!), {}), schema: type.schema, resume: node.session,
+      access: 'none',
+      system: unattended ? system : node.session ? undefined : await context(),
+      prompt: unattended
+        ? `用户选择直接从现有需求生成简报。没有一起讨论的阶段，只把需求明确给出的决定写成已确认事项。\n\n## 需求\n${opening}\n\n${finalize}`
+        : finalize,
+      schema: type.schema,
+      resume: unattended ? undefined : node.session,
     });
     const file = join(attemptDir(run.id, stage.id, a.n), type.file);
     await writeFile(file, type.schema && type.render ? type.render(r.structured) : r.text);

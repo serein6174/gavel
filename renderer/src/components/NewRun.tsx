@@ -2,7 +2,22 @@
 import { useEffect, useState } from 'react';
 import type { TemplateView } from '../../../src/view.ts';
 import { api } from '../api.ts';
+import type { OutlineNode } from '../../../src/template/outline.ts';
 import { Flow } from './Flow.tsx';
+
+function stagesOf(nodes: OutlineNode[]): Extract<OutlineNode, { type: 'stage' }>[] {
+  return nodes.flatMap((node) => node.type === 'loop' ? stagesOf(node.children) : [node]);
+}
+
+const automaticAction: Record<string, string> = {
+  chat: '根据需求直接生成并采用简报',
+  split: '自动采用拆分结果',
+  parallel: '把全部候选交给下一步',
+  judge: '自动采用评审定稿',
+  execute: '自动接受执行产出',
+  verify: '按复核结论自动通过或退回',
+  run: '按检查结果自动通过或退回',
+};
 
 const clean = (e: any) => String(e?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 
@@ -18,6 +33,7 @@ export function NewRun({ onCreated, onManage }: { onCreated: (id: string) => voi
   const [filled, setFilled] = useState<Record<string, Awaited<ReturnType<typeof api.fillRoles>>>>({});
   const [refreshingModels, setRefreshingModels] = useState(false);
   const [params, setParams] = useState<Record<string, Record<string, string>>>({});
+  const [decisions, setDecisions] = useState<Record<string, Record<string, string>>>({});
   const [budget, setBudget] = useState<Record<string, string>>({});
   const [check, setCheck] = useState<{ errors: string[]; warnings: string[] }>({ errors: [], warnings: [] });
   const [error, setError] = useState('');
@@ -76,7 +92,7 @@ export function NewRun({ onCreated, onManage }: { onCreated: (id: string) => voi
         await api.initWorkspace(repo, templateId);
       }
       // 上限留空就是不限（传 0）；没动过输入框就用模板里写的
-      onCreated(await api.newRun(repo, request, templateId, roles, { params: params[templateId], budgetUsd: budgetText === undefined ? undefined : budgetText.trim() ? Number(budgetText) : 0, pageCheck }));
+      onCreated(await api.newRun(repo, request, templateId, roles, { params: params[templateId], budgetUsd: budgetText === undefined ? undefined : budgetText.trim() ? Number(budgetText) : 0, pageCheck, decisionsByStage: decisions[templateId] }));
     } catch (e: any) {
       setError(clean(e));
       setBusy(false);
@@ -140,6 +156,32 @@ export function NewRun({ onCreated, onManage }: { onCreated: (id: string) => voi
             {replaced.length > 0 && <p className="mt-2 text-xs text-warn">流程默认的 {[...new Set(replaced.map((x) => x.from))].join('、')} 在这台电脑上用不了，已替换：{replaced.map((x) => `「${roleLabel(x.role)}」→ ${x.to}`).join('，')}。可以在图上改。</p>}
             {check.errors.map((x) => <p key={x} className="mt-2 text-xs text-bad">{x}</p>)}
             {check.warnings.map((x) => <p key={x} className="mt-2 text-xs text-warn">{x}</p>)}
+
+            <fieldset className="mt-4 rounded-xl border border-line px-3 pb-3">
+              <legend className="px-1 text-sm font-medium">运行前设置拍板</legend>
+              <div className="grid grid-cols-2 gap-2">
+                {stagesOf(template.outline ?? []).map((stage) => (
+                  <label key={stage.id} className="text-xs text-mute">
+                    {stage.name}
+                    <select data-decision-stage={stage.id} className={`mt-1 w-full text-ink ${small}`}
+                      value={decisions[templateId]?.[stage.id] ?? ''}
+                      onChange={(e) => {
+                        const stages = { ...decisions[templateId] };
+                        if (e.target.value) stages[stage.id] = e.target.value;
+                        else delete stages[stage.id];
+                        setDecisions({ ...decisions, [templateId]: stages });
+                      }}>
+                      <option value="">流程默认（{stage.kind === 'deliver' || stage.gate === 'always' ? '人工拍板' : stage.gate === 'auto' ? '自动处理' : '遇到问题时询问'}）</option>
+                      <option value="manual">人工拍板</option>
+                      {stage.kind === 'deliver' ? <option value="finish">结束运行，成果留在工作区</option> : <>
+                        <option value="on-issue">自动处理，遇到问题时询问</option>
+                        <option value="auto">{automaticAction[stage.kind] ?? '按流程规则自动处理'}</option>
+                      </>}
+                    </select>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
 
             <div className="mt-4 grid grid-cols-2 gap-3">
               {template.params.map((p) => (

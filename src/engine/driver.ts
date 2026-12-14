@@ -28,7 +28,7 @@ export const handlers: Record<Kind, KindHandler> = { chat, parallel, judge, spli
 export async function createRun(
   repoArg: string, request: string, templateId = 'default', roles: Record<string, string> = {},
   // params：模板里除需求之外的参数；budgetUsd：花费上限，不给就用模板里写的
-  opts: { params?: Record<string, string>; budgetUsd?: number; pageCheck?: boolean } = {},
+  opts: { params?: Record<string, string>; budgetUsd?: number; pageCheck?: boolean; decisionsByStage?: Record<string, string> } = {},
 ): Promise<RunV2> {
   if (!request.trim()) throw new Error('需求不能为空');
   const dir = templateDir(templateId);
@@ -54,9 +54,16 @@ export async function createRun(
   // 明确给 0 表示这次不设上限；没给就用模板里写的
   const budgetUsd = opts.budgetUsd === 0 ? undefined : (opts.budgetUsd ?? t.limits?.budget_usd);
 
+  const stages = new Map(order(t).map((stage) => [stage.id, stage]));
+  for (const [id, choice] of Object.entries(opts.decisionsByStage ?? {})) {
+    const stage = stages.get(id);
+    const allowed = stage?.kind === 'deliver' ? ['manual', 'finish'] : ['manual', 'on-issue', 'auto'];
+    if (!stage || !allowed.includes(choice)) throw new Error(`步骤 ${id} 的拍板选项无效`);
+  }
+
   const id = newRunId();
   const workspace = t.pack.workspace === 'folder' ? await createFolderWorkspace(repoArg, id) : await createGitWorkspace(repoArg, id);
-  const run = newRun({ id, params, workspace, templateId, templateHash: t.hash, roles: bound, budgetUsd, ...(opts.pageCheck ? { pageCheck: true } : {}) }, t);
+  const run = newRun({ id, params, workspace, templateId, templateHash: t.hash, roles: bound, budgetUsd, decisionsByStage: opts.decisionsByStage, ...(opts.pageCheck ? { pageCheck: true } : {}) }, t);
   // 模板整份拷进运行目录：之后改模板不影响这次运行。先拷模板再存状态，中途被杀也不会留下没有模板的运行
   await cp(dir, templateDirOf(id), { recursive: true });
   await saveRun(run);
@@ -165,14 +172,16 @@ async function withinBudget(ctx: Ctx, stage: StageSpec): Promise<boolean> {
 
 // 这块积木的产出怎么定：按它的 gate 档位，要么出卡等你拍板，要么按规则自动定
 async function settle(ctx: Ctx, stage: StageSpec, h: KindHandler): Promise<Outcome> {
-  const auto: AutoResult | undefined = stage.gate !== 'always' && h.auto ? await h.auto(ctx, stage) : undefined;
+  const choice = ctx.run.decisionsByStage?.[stage.id];
+  const gate = choice === 'manual' ? 'always' : choice ?? stage.gate;
+  const auto: AutoResult | undefined = gate !== 'always' && h.auto ? await h.auto(ctx, stage) : undefined;
   if (!auto) return h.gate(ctx, stage);
 
   // 自动打回也有上限：到了循环的轮数上限就必须叫人
   const loop = auto.outcome.type === 'passed' && !auto.outcome.value ? feedbackLoop(ctx, stage) : undefined;
   const atMax = loop && iterOf(ctx.run, loop.loop) >= loop.max;
   const why = atMax ? `已循环 ${iterOf(ctx.run, loop!.loop)} 轮，达到上限 ${loop!.max} 轮。${auto.issue ?? ''}`
-    : auto.must || (stage.gate === 'on-issue' && auto.issue) ? auto.issue
+    : auto.must || (gate === 'on-issue' && auto.issue) ? auto.issue
     : undefined;
   if (why) {
     ctx.why = why;

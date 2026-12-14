@@ -145,7 +145,7 @@ export interface GavelApi {
   deleteTemplate(id: string): Promise<void>;
   // 检查角色选的模型是否满足模板的约束：errors 不能开始，warnings 只是提醒
   checkRoles(templateId: string, roles: Record<string, string>): Promise<{ errors: string[]; warnings: string[] }>;
-  newRun(repo: string, request: string, templateId: string, roles: Record<string, string>, opts?: { params?: Record<string, string>; budgetUsd?: number; pageCheck?: boolean }): Promise<string>;
+  newRun(repo: string, request: string, templateId: string, roles: Record<string, string>, opts?: { params?: Record<string, string>; budgetUsd?: number; pageCheck?: boolean; decisionsByStage?: Record<string, string> }): Promise<string>;
   // 可以绑到角色上的模型：两个命令行代理，加上设置里登记的接口模型
   // available：这台机器上用得了（命令行装好了、接口模型有密钥）
   listModels(refresh?: boolean): Promise<{ name: string; label?: string; tools: boolean; unpriced?: boolean; available?: boolean }[]>;

@@ -11,7 +11,7 @@ mkdirSync(out, { recursive: true });
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const { page, close } = await launch();
+const { page, close } = await launch(process.env.GAVEL_DEMO_PORT ? Number(process.env.GAVEL_DEMO_PORT) : undefined);
 page.on('pageerror', (e) => log('页面报错：', e.message));
 await page.waitForSelector('text=新建运行');
 
@@ -35,13 +35,16 @@ try {
   await page.click(`[data-template="${sc.template}"]`);
   await sleep(600);
   for (const [role, model] of Object.entries(sc.roles)) await page.selectOption(`select[data-role-select="${role}"]`, model);
+  for (const [stage, choice] of Object.entries(sc.decisionsByStage ?? {})) {
+    await page.selectOption(`select[data-decision-stage="${stage}"]`, choice);
+  }
   if (sc.pageCheck) await page.check('input[aria-label="真实环境验收"]');
   await sleep(400);
   await shot('新建');
 
   const need = await page.evaluate(([repo, t]) => window.gavel.inspectWorkspace(repo, t), [sc.repo, sc.template]);
   if (!need.ok) { log('工作区要先建：', need.message.split('\n')[0]); await page.evaluate(([repo, t]) => window.gavel.initWorkspace(repo, t), [sc.repo, sc.template]); }
-  id = await page.evaluate(([s]) => window.gavel.newRun(s.repo, s.request, s.template, s.roles, { params: s.params, budgetUsd: s.budgetUsd, pageCheck: !!s.pageCheck }), [sc]);
+  id = await page.evaluate(([s]) => window.gavel.newRun(s.repo, s.request, s.template, s.roles, { params: s.params, budgetUsd: s.budgetUsd, pageCheck: !!s.pageCheck, decisionsByStage: s.decisionsByStage }), [sc]);
   }
   log('运行', id);
   await page.click('text=＋ 新建运行');
@@ -53,7 +56,7 @@ try {
   let lastStage = '';
   const started = Date.now();
   for (;;) {
-    if (Date.now() - started > (sc.maxMinutes ?? 90) * 60_000) { log('超过时限，停止'); break; }
+    if (Date.now() - started > (sc.maxMinutes ?? 90) * 60_000) { log('超过时限，停止'); process.exitCode = 1; break; }
     const run = (await page.evaluate(() => window.gavel.listRuns())).find((r) => r.id === id);
     const at = run.stages.find((s) => s.status !== 'final')?.name ?? '完成';
     const open = async () => { await page.locator('aside button', { hasText: sc.request.split('\n')[0].slice(0, 12) }).first().click().catch(() => {}); await sleep(1500); };
@@ -64,7 +67,7 @@ try {
       continue;
     }
     if (run.status === 'done') { await open(); await shot('完成'); log('完成。', `接口 $${run.costApiUsd.toFixed(3)} 订阅折算 $${(run.costUsd - run.costApiUsd).toFixed(2)}`); break; }
-    if (run.status === 'error' || run.status === 'paused') { await open(); await shot('出错'); log('停了：', run.status, run.error ?? ''); break; }
+    if (run.status === 'error' || run.status === 'paused') { await open(); await shot('出错'); log('停了：', run.status, run.error ?? ''); process.exitCode = 1; break; }
     if (run.status === 'chat') {
       const key = `chat-${run.chat.length}`;
       if (key === lastKey) { await sleep(3000); continue; }
@@ -83,7 +86,11 @@ try {
       lastKey = key;
       await open(); await shot(c.title);
       // 预算是用户定的上限：到了就停下，不替他追加
-      if (/预算上限/.test(c.title)) { log(`到了预算上限，停下：${c.title}`); break; }
+      if (/预算上限/.test(c.title)) { log(`到了预算上限，停下：${c.title}`); process.exitCode = 1; break; }
+      const manualBrief = run.stages.find((s) => s.status !== 'final');
+      if (sc.decisionsByStage && !(manualBrief?.kind === 'chat' && sc.decisionsByStage[manualBrief.id] === 'manual' && /^待确认：/.test(c.title))) {
+        throw new Error(`预设运行出现额外人工环节：${c.title}`);
+      }
       const has = (k) => c.actions.some((a) => a.key === k);
       let ans = { key: 'y' };
       if (/无法按要求修复/.test(c.title)) ans = { key: 'r', text: sc.onBlocked ?? '按你列的第一个办法处理。' };
@@ -97,6 +104,7 @@ try {
     await sleep(3000);
   }
 } catch (e) {
+  process.exitCode = 1;
   log('驱动脚本出错：', e?.message ?? e);
   await shot('脚本出错');
 } finally {

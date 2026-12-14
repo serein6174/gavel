@@ -189,14 +189,23 @@ export async function callApi(c: AgentCall, m: ApiModel, signal?: AbortSignal): 
     let data: any;
     try { data = JSON.parse(body); } catch { throw fail(`模型 ${m.name} 的接口返回的不是 JSON（可能是网关的报错页）：${body.slice(0, 200)}`); }
     const u = data.usage ?? {};
-    // 命中缓存的那部分输入单独计价：工具循环里每一轮都带着前面的全部对话，绝大部分是缓存命中，按全价算会高出一个数量级
-    // 有的服务商直接在用量里给出这次调用花了多少（美元）：有就用它，比按单价算准
-    if (typeof u.cost === 'number' && u.cost >= 0) costUsd += u.cost;
-    else {
-    if (m.priceIn === undefined && (u.prompt_tokens || u.completion_tokens)) unpriced = true;
-    const cached = Math.min(u.prompt_tokens ?? 0, u.prompt_tokens_details?.cached_tokens ?? u.cached_tokens ?? 0);
-    costUsd += (((u.prompt_tokens ?? 0) - cached) * (m.priceIn ?? 0) + cached * (m.priceCached ?? m.priceIn ?? 0) + (u.completion_tokens ?? 0) * (m.priceOut ?? 0)) / 1e6;
-    }
+    const input = u.prompt_tokens ?? 0;
+    const cached = Math.min(input, u.prompt_tokens_details?.cached_tokens ?? u.cached_tokens ?? 0);
+    const output = u.completion_tokens ?? 0;
+    const reported = typeof u.cost === 'number' && u.cost >= 0;
+    const estimated = ((input - cached) * (m.priceIn ?? 0) + cached * (m.priceCached ?? m.priceIn ?? 0)
+      + output * (m.priceOut ?? 0)) / 1e6;
+    const charge = reported ? u.cost : estimated;
+    const missingPrice = !reported && m.priceIn === undefined && (input > 0 || output > 0);
+    if (missingPrice) unpriced = true;
+    costUsd += charge;
+    // 单独记录计费数据，工具参数很长时原始响应的副本会被截断。
+    if (c.logFile && data.usage) await appendFile(c.logFile, JSON.stringify({
+      at: new Date().toISOString(), type: 'usage', model: m.name, modelId: m.model,
+      input, cached, output, reasoning: u.completion_tokens_details?.reasoning_tokens,
+      costUsd: missingPrice ? undefined : charge,
+      priceSource: reported ? 'gateway' : missingPrice ? 'unpriced' : 'configured',
+    }) + '\n');
     const msg = data.choices?.[0]?.message;
     if (data.error || !msg) throw fail(`模型 ${m.name} 的接口没有返回内容：${JSON.stringify(data.error ?? data).slice(0, 300)}`);
     return msg as { content?: string | null; tool_calls?: { id: string; function: { name: string; arguments: string } }[] };

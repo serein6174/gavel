@@ -67,6 +67,19 @@ test('请求格式、花费统计、续接对话', async () => {
   assert.equal(requests[1].body.messages[2].content, '第一句');
 });
 
+test('长响应被截断时仍保留可对账的 API 用量', async () => {
+  const logFile = join(mkdtempSync(join(tmpdir(), 'gavel-usage-test-')), 'agent.jsonl');
+  replies = ['长'.repeat(21_000)];
+  const result = await call({ logFile });
+  assert.equal(result.costUsd, 0.002);
+  const [response, usage] = readFileSync(logFile, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+  assert.equal(response.body.length, 20_000);
+  assert.deepEqual({ ...usage, at: undefined }, {
+    at: undefined, type: 'usage', model: 'deepseek', modelId: 'deepseek-chat',
+    input: 1000, cached: 0, output: 500, costUsd: 0.002, priceSource: 'configured',
+  });
+});
+
 test('要求结构化输出：能从代码块里取出 JSON；不合格时重试', async () => {
   requests.length = 0;
   replies = ['这是结果：\n```json\n{"verdict":"pass"}\n```'];

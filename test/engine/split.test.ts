@@ -97,3 +97,21 @@ test('任务清单：改过的 Markdown 读得回来；查出循环依赖和同�
   assert.throws(() => checkTasks({ notes: '', tasks: [{ ...byId('T1'), depends: ['T2'] }, { ...byId('T2'), depends: ['T1'] }] }), /循环依赖/);
   assert.throws(() => checkTasks({ notes: '', tasks: [{ ...byId('T1'), depends: ['T9'] }] }), /T9 不存在/);
 });
+
+test('只拍板方向，拆分、子任务修复、整体复核和保留成果自动进行', async () => {
+  const repo = makeRepo();
+  useFakeWith((base) => script(base).map((response) =>
+    response.structured === list ? { ...response, structured: { notes: '', tasks: list.tasks.slice(2) } } : response,
+  ).filter((response) => !(response.when === '你是复核工程师' && response.times === 1)));
+  const run = await createRun(repo, '加三个模块', 'split', {}, {
+    decisionsByStage: { brief: 'manual', tasks: 'on-issue', exec: 'on-issue', verify: 'auto', merge: 'finish' },
+  });
+  const desk = new ScriptedDesk({ chat: [null], answers: [{ title: '方向简报', answer: { key: 'y' } }] });
+  await drive(run, desk);
+  assert.ok(run.done && desk.exhausted);
+  assert.equal(desk.cards.length, 1);
+  assert.deepEqual(run.decisions.map(({ stage, auto }) => [stage, Boolean(auto)]), [
+    ['brief', false], ['tasks', true], ['exec', true], ['verify', true], ['merge', true],
+  ]);
+  assert.ok(existsSync(join(run.workspace.path, 'c.js')));
+});

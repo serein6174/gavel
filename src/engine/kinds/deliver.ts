@@ -1,7 +1,7 @@
-// 交付：把工作区里的成果合并出去。这一步永远要人拍板。
+// 交付：手动确认，或按本次运行预先选定的方式处理。
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { attemptDir, costLine, finalAttempt, nodeOf, outputFile } from '../../state.ts';
+import { attemptDir, costLine, finalAttempt, nodeOf, outputFile, recordDecision } from '../../state.ts';
 import { ask, decide, pending, type KindHandler } from '../ctx.ts';
 
 export const deliver: KindHandler = {
@@ -15,6 +15,11 @@ export const deliver: KindHandler = {
   },
 
   async gate(ctx, stage) {
+    const choice = ctx.run.decisionsByStage?.[stage.id];
+    if (choice === 'finish') {
+      await recordDecision(ctx.run, stage.id, 'finish', undefined, { auto: true });
+      return { type: 'stop' };
+    }
     const { run, ws, desk } = ctx;
     pending(ctx, stage);
     const target = await ws.targetLabel();

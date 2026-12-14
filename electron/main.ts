@@ -81,7 +81,7 @@ ipcMain.handle('templates:resetRoles', async (_e, templateId: string) => {
   // 旧版设置里的默认模型也只管默认流程，一起清掉
   await saveSettings({ ...s, defaultRoles: rest, ...(templateId === 'default' ? { defaultAgents: undefined } : {}) });
 });
-ipcMain.handle('runs:new', (_e, repo: string, request: string, templateId: string, roles: Record<string, string>, opts?: { params?: Record<string, string>; budgetUsd?: number; pageCheck?: boolean }) =>
+ipcMain.handle('runs:new', (_e, repo: string, request: string, templateId: string, roles: Record<string, string>, opts?: { params?: Record<string, string>; budgetUsd?: number; pageCheck?: boolean; decisionsByStage?: Record<string, string> }) =>
   manager.create(repo, request, templateId, roles, opts));
 ipcMain.handle('templates:list', async (): Promise<TemplateView[]> => {
   const settings = await loadSettings();
